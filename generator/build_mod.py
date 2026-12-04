@@ -17,13 +17,17 @@ Usage: python build_mod.py [--install] [--package] [--checks] [--fast-test [F]] 
 from __future__ import annotations
 
 import argparse
+import atexit
 import copy
 import fnmatch
+import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import sys
+import time
 import xml.etree.ElementTree as ET
 import zipfile
 from xml.sax.saxutils import escape
@@ -82,7 +86,8 @@ COMPATIBILITY
 - Single player. Multiplayer is not tested.
 
 Documentation, source and known limits: https://github.com/smithc/civ7-continuous-ages"""
-REPO = Path(__file__).resolve().parent.parent
+# CIV7_REPO_ROOT: a regression set builds from a copy of generator/ (regression.py); the output stays in the repo.
+REPO = Path(os.environ["CIV7_REPO_ROOT"]).resolve() if os.environ.get("CIV7_REPO_ROOT") else Path(__file__).resolve().parent.parent
 OUT = REPO / "build" / MOD_ID
 BUILD_REPORT = REPO / "build" / f"{MOD_ID}-build-report.md"  # for the developer; not in the mod folder
 MODS_DIR = (Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
@@ -2114,6 +2119,15 @@ def main() -> None:
         ap.error("--probe needs --checks (the check script logs the probe's answers)")
 
     OUT.mkdir(parents=True, exist_ok=True)
+    key = cache_key(args, game)
+    cache = cache_claim(key) if key else "off"
+    if cache == "hit":
+        cache_restore(key)
+        if args.install:
+            install()
+        return
+    if cache == "save":
+        tee = sys.stdout = _Tee(sys.stdout)
     for child in OUT.iterdir():
         shutil.rmtree(child) if child.is_dir() else child.unlink()
 
@@ -2276,17 +2290,130 @@ def main() -> None:
         if bad:
             raise SystemExit(f"Not packaged: validation issues in world {', '.join(bad)} (see {BUILD_REPORT})")
         print(f"Packaged {package(game)}")
+    if cache == "save":
+        sys.stdout = tee.stream
+        cache_save(key, "".join(tee.parts))
     if args.install:
-        for old in [MOD_ID] + OLD_MOD_IDS:
-            if (MODS_DIR / old).exists():
-                shutil.rmtree(MODS_DIR / old)
-        shutil.copytree(OUT, MODS_DIR / MOD_ID)
-        # The local copy has the same mod id as the Workshop copy; the name tells them apart in the
-        # Mods screen. Only the installed copy changes, so the release zip keeps the plain name.
-        modinfo = MODS_DIR / MOD_ID / f"{MOD_ID}.modinfo"
-        modinfo.write_text(modinfo.read_text(encoding="utf-8").replace(
-            f"<Name>{MOD_NAME}", f"<Name>{MOD_NAME} - DEV", 1), encoding="utf-8")
-        print(f"Installed to {MODS_DIR / MOD_ID}")
+        install()
+
+
+def install() -> None:
+    for old in [MOD_ID] + OLD_MOD_IDS:
+        if (MODS_DIR / old).exists():
+            shutil.rmtree(MODS_DIR / old)
+    shutil.copytree(OUT, MODS_DIR / MOD_ID)
+    # The local copy has the same mod id as the Workshop copy; the name tells them apart in the
+    # Mods screen. Only the installed copy changes, so the release zip keeps the plain name.
+    modinfo = MODS_DIR / MOD_ID / f"{MOD_ID}.modinfo"
+    modinfo.write_text(modinfo.read_text(encoding="utf-8").replace(
+        f"<Name>{MOD_NAME}", f"<Name>{MOD_NAME} - DEV", 1), encoding="utf-8")
+    print(f"Installed to {MODS_DIR / MOD_ID}")
+
+
+# -- Build cache (test builds only) ---------------------------------------------------------------------------
+# A test build (--checks) takes about 2 minutes alone and up to 3.4 next to 5 other games. The regression set of
+# 2026-11-25 made 29 of them (each item, each save load, each build change of the live list) of only 6 kinds. The
+# cache keeps a build under a key of all its inputs: generator/*.py, ui/ and checks/ (cache_key), the build
+# options and the game (folder, executable version, Steam build, DLC folders). A build with the same key is copied
+# from the cache (seconds) and prints the same output. Release builds (--package) never use it; CIV7_BUILD_CACHE=0
+# turns it off. Two processes that need the same new build: the first builds, the other waits for it.
+CACHE_DIR = REPO / "build" / "build-cache"
+CACHE_KEEP = 16  # builds (about 10 MB each); the least recently used go first
+CACHE_WAIT = 900  # seconds to wait for the same build in another process (then build without the cache)
+CACHE_STALE = 1800  # a lock older than this is from a process that was closed
+
+
+class _Tee:
+    """Writes to the stream and keeps a copy (the build output that a cache hit prints again)."""
+
+    def __init__(self, stream):
+        self.stream, self.parts = stream, []
+
+    def write(self, s: str) -> int:
+        self.parts.append(s)
+        return self.stream.write(s)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+def cache_key(args, game: Path) -> str | None:
+    if args.package or not args.checks or os.environ.get("CIV7_BUILD_CACHE") == "0":
+        return None
+    here = Path(__file__).resolve().parent
+    h = hashlib.sha256()
+    # The build's inputs in generator/: the Python modules (this file imports build_test1, civ7data and
+    # classification; all of them, to be safe) and the ui/ and checks/ files it copies. Not scenarios/, autoplay/
+    # or tools/: a new scenario file needs no new build.
+    files = sorted(here.glob("*.py")) + sorted(p for d in ("ui", "checks") for p in (here / d).rglob("*")
+                                               if p.is_file() and "__pycache__" not in p.parts)
+    for p in files:
+        h.update(p.relative_to(here).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
+    opts = {"fast_test": args.fast_test, "age_points": args.age_points, "probe": args.probe, "control": args.control,
+            "disable_rule": sorted(args.disable_rule or []), "game": str(game.resolve()), "version": game_version(game)}
+    h.update(json.dumps(opts, sort_keys=True).encode())
+    return h.hexdigest()[:24]
+
+
+def cache_claim(key: str) -> str:
+    """'hit' (the build is in the cache), 'save' (this process builds it and saves it), or 'off' (another process
+    still builds it after CACHE_WAIT: build without the cache)."""
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    lock, deadline, said = CACHE_DIR / f"{key}.lock", time.time() + CACHE_WAIT, False
+    while True:
+        if (CACHE_DIR / key / "output.txt").exists():
+            return "hit"
+        try:
+            lock.mkdir()
+            atexit.register(shutil.rmtree, lock, True)  # also after an error (SystemExit)
+            return "save"
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > CACHE_STALE:
+                    shutil.rmtree(lock, ignore_errors=True)
+                    continue
+            except OSError:
+                continue
+        if time.time() > deadline:
+            print(f"build cache: build {key} still runs in another process after {CACHE_WAIT} s; building without the cache")
+            return "off"
+        if not said:
+            print(f"build cache: the same build ({key}) runs in another process; waiting for it")
+            said = True
+        time.sleep(2)
+
+
+def cache_restore(key: str) -> None:
+    src = CACHE_DIR / key
+    for child in OUT.iterdir():
+        shutil.rmtree(child) if child.is_dir() else child.unlink()
+    shutil.copytree(src / MOD_ID, OUT, dirs_exist_ok=True)
+    shutil.copyfile(src / "build-report.md", BUILD_REPORT)
+    os.utime(src)  # recently used
+    built = datetime.fromtimestamp((src / "output.txt").stat().st_mtime)
+    print(f"build cache: copied build {key} of {built:%Y-%m-%d %H:%M} ({src}; same generator files, options and game; "
+          "CIV7_BUILD_CACHE=0 builds again)")
+    text = (src / "output.txt").read_text(encoding="utf-8")
+    print(text.replace("<BUILD_REPORT>", str(BUILD_REPORT)).replace("<OUT>", str(OUT)), end="")
+
+
+def cache_save(key: str, text: str) -> None:
+    tmp = CACHE_DIR / f"{key}.tmp{os.getpid()}"
+    try:
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(OUT, tmp / MOD_ID)
+        shutil.copyfile(BUILD_REPORT, tmp / "build-report.md")
+        (tmp / "output.txt").write_text(text.replace(str(BUILD_REPORT), "<BUILD_REPORT>").replace(str(OUT), "<OUT>"),
+                                        encoding="utf-8")
+        os.replace(tmp, CACHE_DIR / key)
+    except OSError as e:  # the build itself is good: only the cache copy failed
+        print(f"build cache: not saved ({e})")
+        shutil.rmtree(tmp, ignore_errors=True)
+        return
+    kept = sorted((d for d in CACHE_DIR.iterdir() if d.is_dir() and re.fullmatch(r"[0-9a-f]{24}", d.name)),
+                  key=lambda d: d.stat().st_mtime, reverse=True)
+    for old in kept[CACHE_KEEP:]:
+        shutil.rmtree(old, ignore_errors=True)
 
 
 def game_version(game: Path) -> dict:

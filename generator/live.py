@@ -56,7 +56,7 @@ import gamepool
 # --worker N: this process and its child processes use worker N's user folders. Before the paths below (Path.home()).
 WORKER = gamepool.activate_from_argv()
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
+REPO = gamepool.REPO  # HERE.parent, or the repo of a regression set's source copy (CIV7_REPO_ROOT)
 HOST, PORT = "127.0.0.1", 9444
 STEAM = r"C:\Program Files (x86)\Steam\steam.exe"
 APP_ID = 1295660

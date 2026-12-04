@@ -3,13 +3,18 @@
   python regression.py --list [--workers N]      the items, their commands and typical minutes (one game each);
                                                  with --workers, the estimated time of the set (games that run
                                                  together are slower: see SLOWDOWN_6)
-  python regression.py run [--workers N] [--only K1,K2,...] [--skip K,...] [--prev v0.4.0] [--fresh-saves] [--dry-run]
+  python regression.py run [--workers N] [--only K1,K2,...] [--skip K,...] [--prev v0.4.0] [--fresh-saves]
+                           [--stop-on-fail] [--dry-run]
                                                  run the items on N workers at once (default 6); results in
                                                  build/regression/<stamp>.txt, each item's output in build/regression/<stamp>/;
-                                                 an item whose game hung (HANG FAIL) runs once more
+                                                 an item whose game hung (HANG FAIL) runs once more. The items run from
+                                                 a copy of generator/ (build/regression/<stamp>/source/generator), so
+                                                 edits during the set do not change it. --stop-on-fail: the set stops
+                                                 at the first item that does not pass (during a fix; not for the
+                                                 release proof, which needs every result)
   python regression.py status [RESULTS]          the latest (or given) set: each item's result and report, the items
                                                  that run now with their worker's turn, the items not started
-  python regression.py rerun [RESULTS] [--workers N] [--dry-run]
+  python regression.py rerun [RESULTS] [--workers N] [--stop-on-fail] [--dry-run]
                                                  a new set with only the items that did not pass in RESULTS
   python regression.py stop [--yes]              stop the running set: it starts no next item, and the iterate.py,
                                                  live.py, runner and game of each running item are closed (dry run
@@ -49,7 +54,7 @@ import gamepool
 import oldversion
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
+REPO = gamepool.REPO  # HERE.parent; in a set's item (the source copy), the repo from CIV7_REPO_ROOT
 REG = REPO / "build" / "regression"
 STATE = REG / "current.json"
 STOP_FILE = REG / "STOP"
@@ -237,10 +242,34 @@ def order(jobs: list[Job]) -> list[Job]:
 
 
 class Runner:
-    def __init__(self, results: Path, workers: int, dry: bool):
-        self.results, self.workers, self.dry = results, workers, dry
+    def __init__(self, results: Path, workers: int, dry: bool, stop_on_fail: bool = False):
+        self.results, self.workers, self.dry, self.stop_on_fail = results, workers, dry, stop_on_fail
         self.logdir = results.with_suffix("")
         self.passed = self.failed = 0
+        # The items run from a copy of generator/ made at the start (iterate.py, live.py, build_mod.py, checks,
+        # scenarios, suites): edits in generator/ during the set do not change it. Before 2026-11-26 each item ran
+        # the files on disk at its own start, and a fix waited about 50 minutes for the last item to start.
+        self.source = self.logdir / "source" / "generator"
+        self.env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
+
+    def copy_source(self, head: str, dirty: bool) -> None:
+        if self.dry:
+            self.source = HERE
+            return
+        shutil.copytree(HERE, self.source, ignore=shutil.ignore_patterns(".venv", "__pycache__", "*.pyc"))
+        self.env.update({"CIV7_REPO_ROOT": str(REPO), "CIV7_SOURCE_GIT": head, "CIV7_SOURCE_DIRTY": "1" if dirty else "0"})
+
+    def stop_all(self, j: Job, running: list[Job]) -> None:
+        """--stop-on-fail: an item did not pass, so the set stops: no next item, and each running item and its game
+        are closed (their results are STOPPED)."""
+        self.write(f"STOP ON FAIL {now()}: [{j.key}] {j.result}; the set stops (--stop-on-fail); "
+                   f"closing {', '.join(r.key for r in running) or 'no running items'}")
+        STOP_FILE.write_text(f"stop on fail after {j.key} {datetime.now():%H:%M:%S}", encoding="utf-8")
+        for r in running:
+            if r.proc and r.proc.poll() is None:
+                subprocess.run(["taskkill", "/PID", str(r.proc.pid), "/T", "/F"], capture_output=True)
+            if r.worker:
+                gamepool.stop(r.worker)
 
     def write(self, line: str) -> None:
         print(line, flush=True)
@@ -263,8 +292,8 @@ class Runner:
         self.logdir.mkdir(parents=True, exist_ok=True)
         j.log = self.logdir / f"{j.key.replace(':', '-')}.log"
         with j.log.open("w", encoding="utf-8") as out:
-            j.proc = subprocess.Popen([sys.executable, "-u", *cmd], cwd=HERE, stdout=out, stderr=subprocess.STDOUT,
-                                      env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+            j.proc = subprocess.Popen([sys.executable, "-u", *cmd], cwd=self.source, stdout=out, stderr=subprocess.STDOUT,
+                                      env=self.env)
 
     def hang(self, j: Job) -> bool:
         """The runner closed the item's game as a hang: 'HANG FAIL' in its REPORT.md, or the runner's 'HANG:' line in
@@ -305,9 +334,12 @@ class Runner:
         head = git("rev-parse", "--short", "HEAD")
         dirty = " + uncommitted changes" if git("status", "--porcelain", "generator") else ""
         serial = sum(j.minutes for j in jobs)
+        self.copy_source(head, bool(dirty))
         self.write(f"# Regression {self.results.stem}: git {head}{dirty}; items {','.join(keys)}; workers {self.workers}; "
                    f"started {now()} ({datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC); typical {serial} min one at a time, "
-                   f"about {estimate(jobs, self.workers):.0f} min on {self.workers} workers")
+                   f"about {estimate(jobs, self.workers):.0f} min on {self.workers} workers; source: {self.source} "
+                   "(copied at the start: edits in generator/ do not change this set)"
+                   + ("; stops at the first item that does not pass (--stop-on-fail)" if self.stop_on_fail else ""))
         for line in notes:
             self.write(line)
             self.failed += "COULD NOT RUN" in line
@@ -362,6 +394,8 @@ class Runner:
                         pending.insert(0, j.again())  # first in line; items that wait for it keep waiting
                     else:
                         ended[j.key] = j.result
+                        if self.stop_on_fail and j.result != "PASS" and not STOP_FILE.exists():
+                            self.stop_all(j, running)
                 if STOP_FILE.exists():
                     for j in pending:
                         self.write(f"-- {now()} [{j.key}] STOPPED (not started)")
@@ -415,7 +449,10 @@ def play_previous(prev: str, worker: int) -> int:
             done.wait(3)
     try:
         gamepool.prepare(worker)
-        b = subprocess.run([sys.executable, "build_mod.py", "--install", "--checks"], cwd=wt / "generator",
+        # The old release builds in its own worktree: not with the set's CIV7_REPO_ROOT (a release with this code
+        # would then build into this repo's build/ folder).
+        old_env = {k: v for k, v in os.environ.items() if k not in ("CIV7_REPO_ROOT", "CIV7_SOURCE_GIT", "CIV7_SOURCE_DIRTY")}
+        b = subprocess.run([sys.executable, "build_mod.py", "--install", "--checks"], cwd=wt / "generator", env=old_env,
                            capture_output=True, text=True, encoding="utf-8", errors="replace")
         if "Installed to" not in b.stdout:
             print(f"COULD NOT RUN: the build of {prev} failed:\n{(b.stdout + b.stderr)[-1500:]}")
@@ -564,6 +601,8 @@ def main() -> int:
     ap.add_argument("--prev", help="the previous release tag for the save test (default: the newest v* tag not at HEAD)")
     ap.add_argument("--fresh-saves", action="store_true", help="play the previous release again for new saves")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--stop-on-fail", action="store_true",
+                    help="run/rerun: stop the set when an item does not pass (a set during a fix; not the release proof)")
     ap.add_argument("--yes", action="store_true")
     a = ap.parse_args()
     keys_all = [k for k, _, _, _ in ITEMS]
@@ -633,7 +672,7 @@ def main() -> int:
     results = REG / f"{datetime.now():%Y%m%d-%H%M%S}.txt"
     prev = a.prev or (prev_tag() if "saves" in keys else None)
     jobs, notes = jobs_for(keys, prev, a.fresh_saves, a.dry_run)
-    return Runner(results, a.workers, a.dry_run).run(jobs, notes, keys)
+    return Runner(results, a.workers, a.dry_run, a.stop_on_fail).run(jobs, notes, keys)
 
 
 if __name__ == "__main__":

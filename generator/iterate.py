@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import os
 import re
 import hashlib
 import shutil
@@ -35,7 +36,7 @@ import gamepool
 # before the paths below, which follow Path.home() (USERPROFILE).
 WORKER = gamepool.activate_from_argv()
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
+REPO = gamepool.REPO  # HERE.parent, or the repo of a regression set's source copy (CIV7_REPO_ROOT)
 MOD_DIR = (gamepool.worker_dir(WORKER) / "build" if WORKER else REPO / "build") / "continuous-ages"
 USER_DATA = Path.home() / "AppData" / "Local" / "Firaxis Games" / "Sid Meier's Civilization VII"
 LOGS = USER_DATA / "Logs"
@@ -44,7 +45,7 @@ DUMP_DIRS = [USER_DATA / "packagedDumps", USER_DATA / "dumps", Path.home() / "Ap
 # only its own game's dumps: the process id (runner line "Game process: <pid>") is in the file name.
 REAL_CRASHDUMPS = gamepool.REAL_LOCALAPPDATA / "CrashDumps"
 TEST_SAVES = ("CA_*.Civ7Save",)  # the named test saves (from-save suites, save compatibility), copied into a worker
-TOOLS_PY = HERE / ".venv" / "Scripts" / "python.exe"
+TOOLS_PY = REPO / "generator" / ".venv" / "Scripts" / "python.exe"  # a source copy has no .venv
 
 
 def run(cmd, **kw):
@@ -2036,8 +2037,11 @@ def main() -> int:
         if f.is_file():
             digest.update(f.relative_to(workdir / "source").as_posix().encode() + b"\0" + f.read_bytes())
     source_hash = digest.hexdigest()[:12]
-    head = run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"]).stdout.strip()
-    dirty = bool(run(["git", "-C", str(REPO), "status", "--porcelain", "generator"]).stdout.strip())
+    if os.environ.get("CIV7_SOURCE_GIT"):  # a regression set's source copy: the git state when the set copied it
+        head, dirty = os.environ["CIV7_SOURCE_GIT"], os.environ.get("CIV7_SOURCE_DIRTY") == "1"
+    else:
+        head = run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"]).stdout.strip()
+        dirty = bool(run(["git", "-C", str(REPO), "status", "--porcelain", "generator"]).stdout.strip())
     print("1/3 Build and validate ...")
     extra = (["--probe", args.probe] if args.probe else []) + [x for r in args.disable_rule for x in ("--disable-rule", r)] \
         + (["--control"] if args.control else [])

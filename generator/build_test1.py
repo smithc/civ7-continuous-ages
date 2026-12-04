@@ -32,7 +32,7 @@ import classification as cls
 
 MOD_ID = "continuous-ages-test1"
 MOD_NAME = "Continuous Ages - Test 1"
-REPO = Path(__file__).resolve().parent.parent
+REPO = Path(os.environ["CIV7_REPO_ROOT"]).resolve() if os.environ.get("CIV7_REPO_ROOT") else Path(__file__).resolve().parent.parent
 OUT = REPO / "build" / MOD_ID
 # The game scans this folder for user mods (see Modding.log: "Discovering new mods").
 MODS_DIR = (Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))

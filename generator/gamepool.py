@@ -44,7 +44,9 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REPO = HERE.parent
+# A regression set runs its items from a copy of generator/ (build/regression/<stamp>/source/generator) and sets
+# CIV7_REPO_ROOT to the repo: the builds, runs, workers and reports stay in the repo's build/ folder.
+REPO = Path(os.environ["CIV7_REPO_ROOT"]).resolve() if os.environ.get("CIV7_REPO_ROOT") else HERE.parent
 APP_ID = "1295660"
 GAME_DIR = Path(os.environ.get("CIV7_GAME_DIR") or r"C:\Program Files (x86)\Steam\steamapps\common\Sid Meier's Civilization VII")
 BIN = GAME_DIR / "Base" / "Binaries" / "Win64"
