@@ -212,8 +212,8 @@ def write_suite(suite: str, sets: list[str]) -> Path:
     try:
         json.loads(text)
     except ValueError as e:
-        raise SystemExit(f"live.py: the suite {suite} with --set {' '.join(sets)} is not valid JSON ({e}); the game would "
-                         "start without the automation test")
+        raise ValueError(f"the suite {suite} with --set {' '.join(sets)} is not valid JSON ({e}); the game would "
+                         "start without the automation test") from None
     path = Path(tempfile.gettempdir()) / suite
     path.write_bytes(text.encode("utf-8"))
     return path
@@ -272,7 +272,11 @@ def start(suite: str, sets: list[str], manual: bool = False) -> int:
         subprocess.Popen(command)
         print(f"started: main menu (manual{', plain launch' if not flags else ''})")
         return 0 if note_pids(command) else 2
-    path = write_suite(suite, sets)
+    try:
+        path = write_suite(suite, sets)
+    except ValueError as e:  # a suite that would not be read: this entry cannot run, the next ones of 'all' still can
+        print(f"live.py: {e}")
+        return 2
     if WORKER:
         return launch_worker(["-autojson", str(path), "-bypassStartButton"], f"suite {path}")
     command = [STEAM, "-applaunch", str(APP_ID), "-autojson", str(path), "-bypassStartButton"]

@@ -10,7 +10,9 @@
 //   control: an embarked Scout next to free land of the homeland goes ashore (in every entry)
 //   test: an embarked Scout, Settler and Merchant next to free land of the Distant Lands go ashore (CAExpect=lands, the
 //   default), or stay on the water (CAExpect=blocked: the --disable-rule 6d build)
-// Slot 0 has the Exploration and the Modern Breakthrough (deep-water embarkation, as the player had).
+// Slot 0 has the Exploration and the Modern Breakthrough (deep-water embarkation, as the player had). Tonga entry
+// (Player0Civ=CIVILIZATION_TONGA, CAGrant=0, CAUnits=TEHINA): the Tehina crosses deep ocean before the gate in the base
+// game, and with rule 6d it goes ashore in the Distant Lands too (the one case before the gate; docs/known-limits.md).
 const me = GameContext.localPlayerID;
 const P = Players.get(me);
 const EXG = "NODE_TECH_CA_EXPLORATION_BREAKTHROUGH", MOG = "NODE_TECH_CA_MODERN_BREAKTHROUGH";
@@ -37,8 +39,15 @@ async function grantTo(node, d) {
 if (P.Cities.getCityIds().length === 0) await caLive.advance(2);
 Visibility.revealAllPlots(me);
 await settle();
-expect("setup: the Exploration and the Modern Breakthrough are granted", (await grantTo(EXG, 1)) && (await grantTo(MOG, 1)),
+// CAGrant=0: no grants (Tonga's Tehina crosses deep ocean before the gate, as in the base game); CAUnits=TEHINA+...: the
+// units to test (joined by '+'; the first is also the homeland control).
+const param = (k, d) => { try { return Automation.getParameter("CurrentTest", k) ?? d; } catch (e) { return d; } };
+const grant = `${param("CAGrant", "1")}` !== "0";
+const unitList = param("CAUnits", null) ? `${param("CAUnits", "")}`.split("+").map((t) => `UNIT_${t.trim().replace(/^UNIT_/, "")}`)
+  : ["UNIT_SCOUT", "UNIT_SETTLER", "UNIT_MERCHANT"];
+if (grant) expect("setup: the Exploration and the Modern Breakthrough are granted", (await grantTo(EXG, 1)) && (await grantTo(MOG, 1)),
   { exg: depth(EXG), mog: depth(MOG) });
+else expect("setup: no grants; behind the Exploration Breakthrough", !caLive.hasNode(EXG), { exg: depth(EXG), civ: GameInfo.Civilizations.lookup(P.civilizationType)?.CivilizationType });
 await settle();
 
 // Free, unowned, passable land L next to free sea W whose neighbours are all unowned (no foreign border in the way).
@@ -80,11 +89,12 @@ async function goAshore(type, distant, existing = null) {
            ashore: !!end && !end.water && !end.embarked };
 }
 
-const home = await goAshore("UNIT_SCOUT", false);
-expect("control: an embarked Scout next to free homeland land goes ashore", home.placed && home.startOnWater && home.ashore && !home.end.distant, home);
+const home = await goAshore(unitList[0], false);
+expect(`control: an embarked ${unitList[0].replace("UNIT_", "").toLowerCase()} next to free homeland land goes ashore`,
+  home.placed && home.startOnWater && home.ashore && !home.end.distant, home);
 
 const units = [];
-for (const type of ["UNIT_SCOUT", "UNIT_SETTLER", "UNIT_MERCHANT"]) units.push(await goAshore(type, true));
+for (const type of unitList) units.push(await goAshore(type, true));
 for (const r of units) {
   const name = r.type.replace("UNIT_", "").toLowerCase();
   const setupOk = r.placed && r.startOnWater;
@@ -97,7 +107,7 @@ for (const r of units) {
 await caLive.endTurn();
 const scout = units[0];
 if (scout.placed && Units.get(scout.id)) {
-  const again = await goAshore("UNIT_SCOUT", true, { c: scout.c, id: scout.id });
+  const again = await goAshore(scout.type, true, { c: scout.c, id: scout.id });
   if (want === "blocked")
     expect("test: on the next turn, with full moves, the Scout still stays on the water", again.startOnWater && !again.ashore, again);
   else if (!scout.ashore)

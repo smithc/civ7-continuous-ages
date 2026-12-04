@@ -295,21 +295,26 @@ An upgrade needs the civ to be able to build the target unit, so the age gates a
   report). The mod treats reaching the Distant Lands as content, the one system part that it treats so (see
   [Vision](vision.md#core-concepts)): the setting is off in the Antiquity world, and a civ that can cross the ocean can
   land, settle and meet there, as an Exploration civ can.
-  - Only civs past their Exploration Breakthrough can cross deep ocean in the Antiquity world. On all 15 map types of
-    the game setup no Distant Lands land can be reached from a capital by land or shallow water (live checks of
-    2026-12-03), so for a civ behind its gate nothing changes.
+  - Who gets there: a civ's ships cross deep ocean from its Exploration Breakthrough (so it meets the civs there then);
+    its land units, Settlers among them, from deep-water embarkation (Shipbuilding mastered, or the Modern Breakthrough;
+    rule 6c). No map type of the game setup joins the two halves by land or shallow water (live checks of 2026-12-03 and
+    2026-12-04; see [Known limits](known-limits.md), U-DISTANT-WORLD). The one unit that crosses before the Breakthrough
+    is Tonga's Tehina (the base game lets it enter deep ocean in Antiquity): it can now go ashore there too (it does not
+    settle; `distant_land.js` Tonga entry).
   - The AI gets the Exploration world's own rules for the Distant Lands, copied from the game's Exploration data at
     each build: the AI operation "Distant Lands" (ships and a Settler), its city strategy for coastal Distant Lands
-    settlements, and the settlement score of the other hemisphere. The AI settles there late and seldom in the
-    Antiquity world (2 of 6 civs, in the last fifth of the age, in each of two test games).
+    settlements, and the settlement score of the other hemisphere. They are on for every AI civ, because the world
+    setting is one for all; only those past their Breakthrough can act on them. The AI settles there late and seldom in
+    the Antiquity world (2 of 6 civs, after turn 105 of about 140, in each of two test games).
   - Trade follows the base game's trade network: it starts at the capital and links settlements within trade range,
-    so a lone colony far from home does not trade until it is linked (as in the Exploration world).
+    so a lone colony far from home does not trade until it is linked (as in the Exploration world). A trade route to a
+    civ of the Distant Lands in the Antiquity world is not tested ([Known limits](known-limits.md#not-tested)).
   - The Distant Lands' systems stay with the world: treasure resources and treasure fleets, the Exploration legacy paths,
     and victories start with the Exploration world. A town founded there in Antiquity is kept through the world
     transition, as every settlement is.
-  - Tonga's Tehina can now go ashore in the Distant Lands too.
   - Proof: `scenarios/distant_land.js` (with `--disable-rule 6d` the units stay on the water), `scenarios/meet_distant.js`
-    and `scenarios/distant_transition.js` (see [Testing](testing.md)).
+    and `scenarios/distant_transition.js` (see [Testing](testing.md)); in whole games the report section "Distant Lands
+    (rule 6d)".
 - **Deep-ocean damage.** In the Antiquity world, a unit on deep ocean takes the Exploration damage (11
   to 20 each turn) until its civ has Shipbuilding, as in the Exploration world. The amount is a world
   value that only the Exploration data sets, so up to version 0.3.0 nothing took damage in the

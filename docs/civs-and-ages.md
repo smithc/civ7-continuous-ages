@@ -24,7 +24,7 @@ differ in both directions:
 
 | Case | Example | What the civ has |
 | --- | --- | --- |
-| **Ahead of the world** | A civ researches the Exploration Breakthrough while the world is in Antiquity | Exploration techs, units and buildings, ocean travel, and with it the Distant Lands (landing, settling, meeting their civs); not the Exploration world systems (treasure fleets, the Distant Lands' legacy paths) until the world gets there |
+| **Ahead of the world** | A civ researches the Exploration Breakthrough while the world is in Antiquity | Exploration techs, units and buildings, ocean travel, and with it the Distant Lands (meeting their civs; landing and settling once its land units have deep-water embarkation); not the Exploration world systems (treasure fleets, the Distant Lands' legacy paths) until the world gets there |
 | **Same as the world** | The normal case | Everything of its age |
 | **Behind the world** | The world enters Exploration, but the civ has not researched the Exploration Breakthrough | Its Antiquity content and everything it built; no Exploration content until its Breakthrough; the Exploration world systems run around it |
 
@@ -132,8 +132,9 @@ Breakthrough, then the Zamindar). Up to version 0.3.0 it could not (a player rep
 - Every civ starts in Antiquity.
 - A civ that researches the Exploration Breakthrough gets Exploration techs, units and buildings,
   and ocean travel. The deep-ocean rules apply until Shipbuilding: deep ocean ends the turn, and units
-  there take damage. A civ that can cross the ocean can land and settle in the Distant Lands and meet
-  their civs (rule 6d, see [Mechanics](mechanics.md#ocean-travel)). A civ that researches the
+  there take damage. Its ships reach the Distant Lands and meet the civs there; its land units can land
+  and settle there once they have deep-water embarkation (Shipbuilding mastered, or the Modern
+  Breakthrough; rule 6d, see [Mechanics](mechanics.md#ocean-travel)). A civ that researches the
   Exploration civic Breakthrough gets the Exploration civics.
 - Exploration world systems (treasure fleets and the Distant Lands' treasure resources, Exploration
   legacy paths) do not start. Antiquity legacy paths and crises run as in the base game.

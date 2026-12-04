@@ -69,13 +69,13 @@ RECOMMENDED SETTINGS
 - AI civ selection at age transition: Mirroring (default), or Current Civilization Persistence.
 
 NEW IN 0.8.0
-- The Distant Lands in the Antiquity age: a civilization that can cross the ocean (from its Exploration Breakthrough) can now land, settle and meet the civilizations there. Up to 0.7.0, its units crossed the ocean but could not go ashore (a player report).
-- Trade with the Distant Lands follows the normal trade range, as in the Exploration age: a settlement of yours near them links them to your trade network.
-- AI civilizations use the Exploration age's own rules for the Distant Lands. They settle there late and seldom in the Antiquity age.
+- The Distant Lands in the Antiquity age: your ships reach them from your Exploration Breakthrough, and you meet the civilizations there. Your land units can land and settle there once they can cross deep ocean (Shipbuilding mastered, or the Modern Breakthrough). Up to 0.7.0, units crossed the ocean but could not go ashore (a player report).
+- Trade with the civilizations there follows the normal trade network, as in the Exploration age: it starts at your capital and needs settlements within trade range, so a lone settlement far from home does not trade.
+- AI civilizations use the Exploration age's own rules for the Distant Lands, also in the Antiquity age. They settle there late and seldom.
 - Treasure fleets, the Exploration legacy paths and victories still start with the Exploration age. A settlement founded in the Distant Lands earlier is kept at the age transition.
-- Tonga's Tehina can go ashore in the Distant Lands too.
+- Tonga's Tehina can go ashore in the Distant Lands too, as it crosses deep ocean before any Breakthrough.
 - Games saved with 0.7.0 continue with 0.8.0. The change comes when the game loads.
-- Built and tested for Civilization VII 1.5.1.41, as 0.7.0.
+- Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.7.0).
 - Known problem, also in earlier versions: when your civilization changes at an age transition, a unique unit of the old civilization that is packed in a commander (for example a Medjay) is lost. Unpack such units before the transition.
 
 STATUS
@@ -1953,8 +1953,9 @@ RULE_PROOFS = {
           "with the Exploration Breakthrough only it does not; the same in the Exploration world)",
     "6d": "distant_land.js (a Scout, Settler and Merchant go ashore in the Distant Lands in the Antiquity world; with "
           "--disable-rule 6d they stay on the water; the Exploration world as the reference); meet_distant.js (both builds); "
-          "distant_transition.js (a town founded there in Antiquity is kept through the Exploration transition); AI settlements "
-          "in the Distant Lands in the Antiquity world (DISTANT LANDS section of the report, AI_CityStrategy.csv)",
+          "distant_transition.js (a town founded there in Antiquity is kept through the Exploration transition); Tonga's "
+          "Tehina before the gate (distant_land.js Tonga entries); the AI rows load and the AI picks the operation up (report "
+          "section 'Distant Lands (rule 6d)': DISTANT AI FAIL; AI settlements informational)",
     "7": "test setting",
 }
 

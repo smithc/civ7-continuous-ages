@@ -66,18 +66,22 @@ religion: they are trained and kept only in the Exploration world, where religio
 
 **One exception: reaching the Distant Lands is content.** The base game keeps every civ out of the Distant Lands until
 the Exploration world: no landing, no settling, no meeting their civs. The mod treats this one part as content that
-comes with ocean travel, at the civ's Exploration Breakthrough, as the Exploration world would give it. A civ that can
-cross the ocean can land, settle and meet there in the Antiquity world, and the AI uses the Exploration world's own
-rules for it (see [Mechanics](mechanics.md#ocean-travel)). The exception is deliberately narrow, and the core rule
-stands:
+comes with ocean travel, as the Exploration world would give it: a civ's ships cross deep ocean from its Exploration
+Breakthrough (and meet the civs there), and its land units from deep-water embarkation (Shipbuilding mastered, or the
+Modern Breakthrough). Such a civ can land, settle and meet there in the Antiquity world, and the AI uses the
+Exploration world's own rules for it (see [Mechanics](mechanics.md#ocean-travel)). The exception is deliberately
+narrow, and the core rule stands:
 
 - It is gated by the civ's own age. Only a civ past its Exploration Breakthrough can cross deep ocean in the Antiquity
-  world, and on no map of the game setup are the two halves joined by land or shallow water.
+  world, and on no map of the game setup are the two halves joined by land or shallow water. The one unit that crosses
+  before that is Tonga's Tehina, which the base game lets enter deep ocean in Antiquity; it can now also go ashore
+  there (it does not settle).
 - Only reaching the land is content. The Distant Lands' systems stay with the world: treasure resources and treasure
-  fleets, the Exploration legacy paths and their points, and victories start with the Exploration world, as in the base
-  game. A settlement founded there early counts for them from then on, as any settlement that a civ keeps.
+  fleets, the Exploration legacy paths, and victories start with the Exploration world, as in the base game. A
+  settlement founded there early is kept through the transition, as any settlement.
 - The engine keeps this block in one world setting, not per civ, so the mod turns it off for the whole Antiquity world;
-  the ocean gate keeps the effect per civ.
+  the ocean gate keeps the effect per civ. For the same reason the AI's Distant Lands rules are on for every AI civ in
+  the Antiquity world; only those past their Breakthrough can act on them.
 
 No other system is treated this way. A new case goes through the core rule above, not through this exception.
 
@@ -90,7 +94,9 @@ No other system is treated this way. A new case goes through the core rule above
   [Civs and ages](civs-and-ages.md#the-civ-choice-at-a-world-transition)).
 - The government choice at a world transition. Every civ, human or AI, takes a government of the new
   world age, as in the base game, whatever its own age (see [Mechanics](mechanics.md#governments)).
-- Combat, yields, costs and the AI. The tech and civic costs are the base game's costs.
+- Combat, yields and costs. The tech and civic costs are the base game's costs.
+- The AI's rules, except the Exploration world's Distant Lands rules, which the mod also loads in the Antiquity world
+  for every AI civ (the exception above).
 
 ## Effect on play
 

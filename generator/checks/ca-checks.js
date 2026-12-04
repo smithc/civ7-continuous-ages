@@ -627,6 +627,9 @@ function worldSnapshot(turn) {
   const ageType = GameInfo.Ages.lookup(Game.age)?.AgeType;
   log("SNAPSHOT", JSON.stringify({
     turn, age: ageType,
+    // Rule 6d: the world's hemisphere block (Ages.NoVictoriesSecondaryHemisphere) as the game has it; false in the
+    // Antiquity world when the rule is loaded (also after a save of an older version loads).
+    dlBlock: !!GameInfo.Ages.lookup(Game.age)?.NoVictoriesSecondaryHemisphere,
     ageProgress: Game.AgeProgressManager.getCurrentAgeProgressionPoints(),
     ageMax: Game.AgeProgressManager.getMaxAgeProgressionPoints(),
   }));

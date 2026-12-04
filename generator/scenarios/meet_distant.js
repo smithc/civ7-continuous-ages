@@ -31,10 +31,13 @@ const distant = Players.getAlive().filter((p) => p.isMajor && p.id !== me && cap
 if (distant.length === 0) return { ok: false, error: "no major civ in the Distant Lands (map?)" };
 const target = distant[0];
 const tc = capital(target).location;
+// Before any sight of them: not met (both builds). The test of each build compares with this.
+expect("not met before any sight of them", Game.Diplomacy.hasMet(me, target.id), false, { target: target.id, tc });
 Visibility.revealAllPlots(me);  // CREATE_ELEMENT places units only on revealed plots
 await settle();
-// With the block on, the map reveal meets homeland civs but not a civ of the Distant Lands (docs/testing.md); with rule
-// 6d it may meet that civ too, so then it is only recorded (the check after 2 turns in sight decides).
+// The debug map reveal counts as sight. With the block on it meets homeland civs but not a civ of the Distant Lands
+// (docs/testing.md); with rule 6d it meets that civ too (20261203-233216-w1), so there it is recorded, and the check
+// after the ship's 2 turns covers both ways of sight.
 const metAtReveal = Game.Diplomacy.hasMet(me, target.id);
 if (blockOn) expect("not met at the start (map revealed)", metAtReveal, false, { target: target.id, tc });
 else caLive.log({ scenario: "meet_distant", name: "rule 6d: met at the map reveal (record)", value: metAtReveal, target: target.id });
@@ -57,7 +60,7 @@ await caLive.endTurn();
 const flag = !!GameInfo.Ages.lookup(Game.age)?.NoVictoriesSecondaryHemisphere;
 expect(`the world's hemisphere block is ${blockOn ? "on (no rule 6d)" : "off (rule 6d)"}`, flag, blockOn, { flag });
 if (blockOn) expect("behind the gate: not met after 2 turns in sight", Game.Diplomacy.hasMet(me, target.id), false, { ships: ships() });
-else expect("rule 6d: met after 2 turns in sight, before the gate", Game.Diplomacy.hasMet(me, target.id), true, { ships: ships() });
+else expect("rule 6d: met by sight (the map reveal or the ship), before the gate", Game.Diplomacy.hasMet(me, target.id), true, { metAtReveal, ships: ships() });
 caLive.grantNode(GATE);
 for (let i = 0; i < 10 && !caLive.hasNode(GATE); i++) await settle(500);
 expect("gate granted", caLive.hasNode(GATE), true);

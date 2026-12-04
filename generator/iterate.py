@@ -974,20 +974,31 @@ def legacy_ages() -> dict:
 
 
 def distant_ai_report(snap_recs: list) -> list[str]:
-    """Rule 6d: the AI's "Distant Lands" operation in the Antiquity world (AI_Operation.csv: its turn column starts again
-    in each world age, so the first world's rows come before the first fall of the turn). With the rule every AI civ
-    starts it in the first turns (all probe and rule games of 2026-12-03 by turn 3); a build that left out one of its rows
-    (AllowedOperations) started none, without a load error (run 20261203-233048-w2). FAIL when an Antiquity game of 10 or
-    more turns with the rule has no start. The AI log is gone in pruned runs: then only a note."""
-    rules = MOD_DIR / "data" / "AQ" / "continuous-ages-rules.sql"
-    rule_on = rules.exists() and "\n-- 6d. " in rules.read_text(encoding="utf-8")
-    first = next((s for s in snap_recs), None)
-    if not first or first.get("age") != "AGE_ANTIQUITY":
+    """Rule 6d: the world setting and the AI's "Distant Lands" operation in the Antiquity world.
+    - The setting comes from the game itself (SNAPSHOT dlBlock), not from the build folder: a control build, a
+      --disable-rule 6d build, a re-analysis (which builds without those options) and a loaded save all report what the
+      game really had. Runs from before the field: no judgment.
+    - AI_Operation.csv: its turn column starts again in each world age, so the first world's rows come before the first
+      fall of the turn. With the rule every AI civ starts the operation in the first turns of a new game (turns 3 to 6 in
+      20261203-234518-w2 and -w3) and never again; a build that left out one of its rows (AllowedOperations) started none,
+      without a load error (run 20261203-233048-w2, REANALYSIS.md). This shows that the rows load and the AI picks the
+      operation up, not that it gets its ships and Settler (colonies: the informational lines).
+    - FAIL only in a new game (first snapshot by turn 3) with the block off and 10 or more Antiquity turns played: a game
+      loaded from a save has its operations running already and logs no start. The AI log is gone in pruned runs."""
+    aq = [s for s in snap_recs if s.get("age") == "AGE_ANTIQUITY"]
+    if not aq:
         return []
-    aq_turns = max((s["turn"] for s in snap_recs if s.get("age") == "AGE_ANTIQUITY"), default=0)
+    blocks = {s.get("dlBlock") for s in aq if "dlBlock" in s}
+    if not blocks:
+        return ["- world setting not recorded (a run from before rule 6d's SNAPSHOT field): no judgment"]
+    rule_on = False in blocks
+    lines = [f"- the world's hemisphere block in the Antiquity world: {'off (rule 6d)' if rule_on else 'on (no rule 6d)'}"
+             + (" (it changed during the run)" if len(blocks) > 1 else "")]
+    new_game = snap_recs[0].get("age") == "AGE_ANTIQUITY" and snap_recs[0].get("turn", 99) <= 3
+    played = aq[-1]["turn"] - aq[0]["turn"]
     ops = LOGS / "AI_Operation.csv"
     if not ops.exists():
-        return ["- AI 'Distant Lands' operations: no AI_Operation.csv (a pruned run)"]
+        return lines + ["- AI 'Distant Lands' operations: no AI_Operation.csv (a pruned run)"]
     started, players, prev = 0, set(), 0
     with open(ops, encoding="utf-8", errors="replace") as f:
         next(f, None)
@@ -1003,9 +1014,10 @@ def distant_ai_report(snap_recs: list) -> list[str]:
                 started += 1
                 players.add(parts[1])
     text = f"AI 'Distant Lands' operations started in the Antiquity world: {started} (players {', '.join(sorted(players, key=int)) or 'none'})"
-    if rule_on and aq_turns >= 10 and started == 0:
-        return [f"- DISTANT AI FAIL: {text}, with rule 6d and {aq_turns} Antiquity turns"]
-    return [f"- {text}" + ("" if rule_on else " (build without rule 6d)")]
+    if rule_on and new_game and played >= 10 and started == 0:
+        return lines + [f"- DISTANT AI FAIL: {text}, with the block off and {played} Antiquity turns played in a new game"]
+    note = "" if new_game else " (a game loaded from a save: its operations may be running already; not judged)"
+    return lines + [f"- {text}{note}"]
 
 
 def legacy_report(lfile: Path, worlds: list) -> tuple[list[str], bool]:
@@ -1327,17 +1339,25 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
             lines.append(f"| {p['id']} | {p['civ']} | {p.get('civAge', p['gate'])} | {p['oceanTech']} | {p['exTechs']} | "
                          f"{p['exBuildings']} ({max_build[p['id']]}) {p['exBuildingTypes']} | "
                          f"{p['unitsOnOcean']} ({max_ocean[p['id']]}) | {p['gov']} |")
-    # Rule 6d (informational): settlements in each civ's own Distant Lands while the world is in Antiquity. The AI uses
-    # the Exploration world's Distant Lands rows there; it settles late and seldom (2 of 6 civs in run 20261203-225048-w2).
-    dl = {}
-    for p in players:
-        if p.get("age") == "AGE_ANTIQUITY" and p.get("distantCities"):
-            first, most = dl.get(p["id"], (p["turn"], 0))
-            dl[p["id"]] = (min(first, p["turn"]), max(most, p["distantCities"]))
+    # Rule 6d (informational): settlements in each civ's own Distant Lands, per world age (in the Exploration world: also
+    # the ones kept from the Antiquity world). The AI settles there late and seldom in the Antiquity world (2 of 6 civs in
+    # runs 20261203-234518-w2 and -w3). A civ behind its Exploration Breakthrough cannot cross deep ocean in the Antiquity
+    # world (Tonga's Tehina can, but it does not settle), so a settlement of such a civ there is listed for a look.
     if any(p.get("distantCities") is not None for p in players):
-        lines += ["", "## Distant Lands (rule 6d)", "",
-                  "- settlements in a civ's own Distant Lands in the Antiquity world (informational): "
-                  + (", ".join(f"player {k}: up to {v[1]} from turn {v[0]}" for k, v in sorted(dl.items())) or "none")]
+        lines += ["", "## Distant Lands (rule 6d)", ""]
+        for world in ("AGE_ANTIQUITY", "AGE_EXPLORATION", "AGE_MODERN"):
+            dl, behind = {}, set()
+            for p in players:
+                if p.get("age") == world and p.get("distantCities"):
+                    first, most = dl.get(p["id"], (p["turn"], 0))
+                    dl[p["id"]] = (min(first, p["turn"]), max(most, p["distantCities"]))
+                    if world == "AGE_ANTIQUITY" and not p.get("gate"):
+                        behind.add(f"player {p['id']} ({p.get('civ')}) at turn {p['turn']}")
+            if any(p.get("age") == world for p in players):
+                lines.append(f"- settlements in a civ's own Distant Lands, {world} (informational): "
+                             + (", ".join(f"player {k}: up to {v[1]} from turn {v[0]}" for k, v in sorted(dl.items())) or "none"))
+            if behind:
+                lines.append(f"- a Distant Lands settlement of a civ behind its Exploration Breakthrough (look at it): {', '.join(sorted(behind))}")
         dl_lines = distant_ai_report(snap_recs)
         lines += dl_lines
         if any("FAIL" in l for l in dl_lines):
@@ -2111,7 +2131,9 @@ def main() -> int:
         res = run(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(HERE / "run_autoplay.ps1"),
                    "-Turns", str(args.turns), "-TimeoutMinutes", str(args.timeout), "-ObserveAs", args.observe, "-Suite", args.suite]
                   # Values with braces or spaces (MapScript) go in escaped quotes, as live.py writes them (gamepool.suite_value).
-                  + (["-Set", ";".join(f"{k}={gamepool.suite_value(v)}" for k, v in (kv.split("=", 1) for kv in args.set))]
+                  # An entry without '=' goes as it is (the runner skips it, as before).
+                  + (["-Set", ";".join(f"{kv.split('=', 1)[0]}={gamepool.suite_value(kv.split('=', 1)[1])}" if "=" in kv else kv
+                                       for kv in args.set)]
                      if args.set else []))
         autoplay_out = res.stdout + res.stderr
         snaps = [l for l in (LOGS / "UI.log").read_text(encoding="utf-8", errors="replace").splitlines()
