@@ -1340,8 +1340,8 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
                          f"{p['exBuildings']} ({max_build[p['id']]}) {p['exBuildingTypes']} | "
                          f"{p['unitsOnOcean']} ({max_ocean[p['id']]}) | {p['gov']} |")
     # Rule 6d (informational): settlements in each civ's own Distant Lands, per world age (in the Exploration world: also
-    # the ones kept from the Antiquity world). The AI settles there late and seldom in the Antiquity world (2 of 6 civs in
-    # runs 20261203-234518-w2 and -w3). A civ behind its Exploration Breakthrough cannot cross deep ocean in the Antiquity
+    # the ones kept from the Antiquity world). In the Antiquity world the AI settles there only with fast research (2 of 6
+    # civs in runs 20261203-234518-w2 and -w3, techs at 20 %; none in the 13 games of set 20261204-011456). A civ behind its Exploration Breakthrough cannot cross deep ocean in the Antiquity
     # world (Tonga's Tehina can, but it does not settle), so a settlement of such a civ there is listed for a look.
     if any(p.get("distantCities") is not None for p in players):
         lines += ["", "## Distant Lands (rule 6d)", ""]

@@ -304,8 +304,10 @@ An upgrade needs the civ to be able to build the target unit, so the age gates a
   - The AI gets the Exploration world's own rules for the Distant Lands, copied from the game's Exploration data at
     each build: the AI operation "Distant Lands" (ships and a Settler), its city strategy for coastal Distant Lands
     settlements, and the settlement score of the other hemisphere. They are on for every AI civ, because the world
-    setting is one for all; only those past their Breakthrough can act on them. The AI settles there late and seldom in
-    the Antiquity world (2 of 6 civs, after turn 105 of about 140, in each of two test games).
+    setting is one for all; only those past their Breakthrough can act on them. In test games with techs at 20 % cost,
+    2 of 6 AI civs settled there in the Antiquity world (after turn 105 of about 140, in each of two seeds), and the
+    colonies were kept through the transition. In the 13 whole games of the 0.8.0 release set (normal tech costs, all
+    speeds) no AI civ settled there before the Exploration world: it reaches deep-water embarkation too late.
   - Trade follows the base game's trade network: it starts at the capital and links settlements within trade range,
     so a lone colony far from home does not trade until it is linked (as in the Exploration world). A trade route to a
     civ of the Distant Lands in the Antiquity world is not tested ([Known limits](known-limits.md#not-tested)).
