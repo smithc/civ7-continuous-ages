@@ -973,6 +973,41 @@ def legacy_ages() -> dict:
     return _LEGACY_AGES
 
 
+def distant_ai_report(snap_recs: list) -> list[str]:
+    """Rule 6d: the AI's "Distant Lands" operation in the Antiquity world (AI_Operation.csv: its turn column starts again
+    in each world age, so the first world's rows come before the first fall of the turn). With the rule every AI civ
+    starts it in the first turns (all probe and rule games of 2026-12-03 by turn 3); a build that left out one of its rows
+    (AllowedOperations) started none, without a load error (run 20261203-233048-w2). FAIL when an Antiquity game of 10 or
+    more turns with the rule has no start. The AI log is gone in pruned runs: then only a note."""
+    rules = MOD_DIR / "data" / "AQ" / "continuous-ages-rules.sql"
+    rule_on = rules.exists() and "\n-- 6d. " in rules.read_text(encoding="utf-8")
+    first = next((s for s in snap_recs), None)
+    if not first or first.get("age") != "AGE_ANTIQUITY":
+        return []
+    aq_turns = max((s["turn"] for s in snap_recs if s.get("age") == "AGE_ANTIQUITY"), default=0)
+    ops = LOGS / "AI_Operation.csv"
+    if not ops.exists():
+        return ["- AI 'Distant Lands' operations: no AI_Operation.csv (a pruned run)"]
+    started, players, prev = 0, set(), 0
+    with open(ops, encoding="utf-8", errors="replace") as f:
+        next(f, None)
+        for line in f:
+            parts = [x.strip() for x in line.split(",")]
+            if len(parts) < 4 or not parts[0].isdigit():
+                continue
+            turn = int(parts[0])
+            if turn + 5 < prev:  # the next world age
+                break
+            prev = max(prev, turn)
+            if parts[2] == "Distant Lands" and parts[3] == "Started":
+                started += 1
+                players.add(parts[1])
+    text = f"AI 'Distant Lands' operations started in the Antiquity world: {started} (players {', '.join(sorted(players, key=int)) or 'none'})"
+    if rule_on and aq_turns >= 10 and started == 0:
+        return [f"- DISTANT AI FAIL: {text}, with rule 6d and {aq_turns} Antiquity turns"]
+    return [f"- {text}" + ("" if rule_on else " (build without rule 6d)")]
+
+
 def legacy_report(lfile: Path, worlds: list) -> tuple[list[str], bool]:
     """Design goal 4, world systems wait for the world: legacies (each age's legacy rewards; Player_Legacies.csv:
     player, turn, legacy) of a later age than the world they came in. The CSV has no age, and its turn restarts in
@@ -1292,6 +1327,21 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
             lines.append(f"| {p['id']} | {p['civ']} | {p.get('civAge', p['gate'])} | {p['oceanTech']} | {p['exTechs']} | "
                          f"{p['exBuildings']} ({max_build[p['id']]}) {p['exBuildingTypes']} | "
                          f"{p['unitsOnOcean']} ({max_ocean[p['id']]}) | {p['gov']} |")
+    # Rule 6d (informational): settlements in each civ's own Distant Lands while the world is in Antiquity. The AI uses
+    # the Exploration world's Distant Lands rows there; it settles late and seldom (2 of 6 civs in run 20261203-225048-w2).
+    dl = {}
+    for p in players:
+        if p.get("age") == "AGE_ANTIQUITY" and p.get("distantCities"):
+            first, most = dl.get(p["id"], (p["turn"], 0))
+            dl[p["id"]] = (min(first, p["turn"]), max(most, p["distantCities"]))
+    if any(p.get("distantCities") is not None for p in players):
+        lines += ["", "## Distant Lands (rule 6d)", "",
+                  "- settlements in a civ's own Distant Lands in the Antiquity world (informational): "
+                  + (", ".join(f"player {k}: up to {v[1]} from turn {v[0]}" for k, v in sorted(dl.items())) or "none")]
+        dl_lines = distant_ai_report(snap_recs)
+        lines += dl_lines
+        if any("FAIL" in l for l in dl_lines):
+            failed = True
     # Age transitions: each civ's state at the age end against the first check of the next age.
     ends, states = records("AGEEND"), records("STATE")
     transitions = records("TRANSITION")

@@ -673,7 +673,9 @@ function playerCheck(player, turn) {
     gate, oceanTech: ocean, exTechs, moTechs, exCivics, moCivics,
     exBuildings: buildings.length, exBuildingTypes: [...new Set(buildings)].slice(0, 4).map(short),
     unitsOnOcean: onOcean.length,
-    oceanProbe: oceanProbe(player, oceanIndex, gate || worldAge !== "AGE_ANTIQUITY", turn),
+    // Rule 6d: the civ's settlements in its own Distant Lands (the hemisphere without its capital).
+    distantCities: (player.Cities?.getCityIds() ?? []).map((cid) => Cities.get(cid)).filter((c) => c && player.isDistantLands?.(c.location)).length,
+    oceanProbe:oceanProbe(player, oceanIndex, gate || worldAge !== "AGE_ANTIQUITY", turn),
     upgrade: upgradeCheck(player, turn),
       gov: (GameInfo.Governments.lookup(player.Culture?.getGovernmentType())?.GovernmentType ?? "").replace("GOVERNMENT_", ""),
   }));

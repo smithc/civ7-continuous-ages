@@ -31,9 +31,10 @@ lead and snowball.
 - **Content waits for your age.** Later-age techs, units, buildings, unique items and civ abilities
   need that age's Breakthrough tech, and later-age civics need the civic Breakthrough, even after the
   world has moved on.
-- **World systems stay with the world age.** Crises, legacy paths, treasure fleets, the Distant Lands
-  and victories start at the world transition, as in the base game. Religion too: missionaries are
-  trained only in the Exploration world, with no Breakthrough needed.
+- **World systems stay with the world age.** Crises, legacy paths, treasure fleets and victories start
+  at the world transition, as in the base game. Religion too: missionaries are trained only in the
+  Exploration world, with no Breakthrough needed. One exception: a civ that can cross the ocean can
+  reach the Distant Lands (land, settle, meet their civs) before the world does.
 - **Units upgrade across ages.** For example Phalanx to Swordsman, and Pikeman to Line Infantry.
 - **A small banner** shows "Your age · World age". Move or hide it in Options, Interface, Continuous Ages.
 

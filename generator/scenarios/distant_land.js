@@ -1,14 +1,15 @@
-// Scenario test of the base game's Antiquity block on the Distant Lands (a player report of 2026-12-03: "they can cross
-// the sea but can't enter the Distant Lands ... can't trade with them until the world age is in Exploration").
-// Build: build_mod.py --install --checks; suite: ContinuousAgesLive.json. Antiquity world (the block),
-// StartAge=AGE_EXPLORATION (the reference), and build --probe distant_open with CAExpect=lands (the lever).
+// Scenario test of rule 6d: land units in the Distant Lands in the Antiquity world (a player report of 2026-12-03: "they
+// can cross the sea but can't enter the Distant Lands ... can't trade with them until the world age is in Exploration").
+// Build: build_mod.py --install --checks; suite: ContinuousAgesLive.json. Antiquity world (the rule), the negative
+// control build --disable-rule 6d with CAExpect=blocked (the base game's block), and StartAge=AGE_EXPLORATION (the
+// reference: the Exploration world has no block).
 // Engine (static disassembly of 1.5.1.41): the check whether a unit can enter a plot fails on a land plot in the
-// owner's Distant Lands while the world age's Ages.NoVictoriesSecondaryHemisphere is true (Antiquity only). It has no
-// per-player exception (meeting has one: EFFECT_PLAYER_CAN_MEET_DISTANT_LAND_CIVS). A Merchant must reach the target
-// city to make a trade route, so no trade either. This is a world system (docs/vision.md), kept on purpose.
+// owner's Distant Lands while the world age's Ages.NoVictoriesSecondaryHemisphere is true (in the base game: Antiquity
+// only). It has no per-player exception. Rule 6d sets the column false in the Antiquity world (docs/vision.md: reaching
+// the Distant Lands is the one system part treated as content).
 //   control: an embarked Scout next to free land of the homeland goes ashore (in every entry)
-//   test: an embarked Scout, Settler and Merchant next to free land of the Distant Lands stay on the water
-//   (CAExpect=blocked, the default in the Antiquity world), or go ashore (CAExpect=lands, the default in later worlds)
+//   test: an embarked Scout, Settler and Merchant next to free land of the Distant Lands go ashore (CAExpect=lands, the
+//   default), or stay on the water (CAExpect=blocked: the --disable-rule 6d build)
 // Slot 0 has the Exploration and the Modern Breakthrough (deep-water embarkation, as the player had).
 const me = GameContext.localPlayerID;
 const P = Players.get(me);
@@ -18,7 +19,7 @@ const age = GameInfo.Ages.lookup(Game.age);
 const world = age?.AgeType;
 const flag = !!age?.NoVictoriesSecondaryHemisphere;
 const expectParam = (() => { try { return Automation.getParameter("CurrentTest", "CAExpect"); } catch (e) { return null; } })();
-const want = expectParam ?? (world === "AGE_ANTIQUITY" ? "blocked" : "lands");
+const want = expectParam ?? "lands";
 const checks = [];
 const expect = (name, ok, detail = {}) => {
   checks.push({ name, ok: !!ok, detail });

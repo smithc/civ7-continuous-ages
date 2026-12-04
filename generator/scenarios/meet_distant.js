@@ -1,5 +1,9 @@
-// Scenario test of the Exploration baseline's meeting flag (CA_EX_MEET_DISTANT_LAND_CIVS; build: build_mod.py
-// --install --checks; suite: ContinuousAgesLive.json, Antiquity world, continents map).
+// Scenario test of meeting the civs of the Distant Lands in the Antiquity world (build: build_mod.py --install --checks;
+// suite: ContinuousAgesLive.json, Antiquity world, continents map). Two builds:
+//   - default (rule 6d): the world has no hemisphere block, so contact is enough, before the gate too (the ocean gate
+//     decides who can reach them). CABlock=off (the default).
+//   - --disable-rule 6d with CABlock=on: the base game's block; the Exploration baseline's meeting flag
+//     (CA_EX_MEET_DISTANT_LAND_CIVS, rule 5) lifts it at the Breakthrough. The steps below describe this build.
 // In the Antiquity world the engine does not let a civ meet the civs of the Distant Lands; the per-player effect
 // EFFECT_PLAYER_CAN_MEET_DISTANT_LAND_CIVS lifts it (base game: Tonga only). A civ past its Exploration
 // Breakthrough has ocean travel, and its ships can reach and see those civs, so it must be able to meet them
@@ -9,6 +13,8 @@
 // Live findings used here: CREATE_ELEMENT needs a revealed plot and moves the unit to the nearest valid plot.
 const me = GameContext.localPlayerID;
 const GATE = "NODE_TECH_CA_EXPLORATION_BREAKTHROUGH";
+// CABlock=on: the build without rule 6d (the world's hemisphere block is on); off (default): rule 6d.
+const blockOn = (() => { try { return `${Automation.getParameter("CurrentTest", "CABlock") ?? "off"}` === "on"; } catch (e) { return false; } })();
 const SHIP = "UNIT_QUADRIREME";
 const checks = [];
 const expect = (name, value, want, detail = {}) => {
@@ -27,7 +33,11 @@ const target = distant[0];
 const tc = capital(target).location;
 Visibility.revealAllPlots(me);  // CREATE_ELEMENT places units only on revealed plots
 await settle();
-expect("not met at the start (map revealed)", Game.Diplomacy.hasMet(me, target.id), false, { target: target.id, tc });
+// With the block on, the map reveal meets homeland civs but not a civ of the Distant Lands (docs/testing.md); with rule
+// 6d it may meet that civ too, so then it is only recorded (the check after 2 turns in sight decides).
+const metAtReveal = Game.Diplomacy.hasMet(me, target.id);
+if (blockOn) expect("not met at the start (map revealed)", metAtReveal, false, { target: target.id, tc });
+else caLive.log({ scenario: "meet_distant", name: "rule 6d: met at the map reveal (record)", value: metAtReveal, target: target.id });
 const coast = [];
 for (let dx = -4; dx <= 4; dx++) for (let dy = -4; dy <= 4; dy++) {
   const x = tc.x + dx, y = tc.y + dy;
@@ -44,7 +54,10 @@ const near = ships().filter((s) => s.d <= 4);
 expect("behind the gate: a ship near the distant capital", near.length > 0, true, { asked: coast[0], ships: ships() });
 await caLive.endTurn();
 await caLive.endTurn();
-expect("behind the gate: not met after 2 turns in sight", Game.Diplomacy.hasMet(me, target.id), false, { ships: ships() });
+const flag = !!GameInfo.Ages.lookup(Game.age)?.NoVictoriesSecondaryHemisphere;
+expect(`the world's hemisphere block is ${blockOn ? "on (no rule 6d)" : "off (rule 6d)"}`, flag, blockOn, { flag });
+if (blockOn) expect("behind the gate: not met after 2 turns in sight", Game.Diplomacy.hasMet(me, target.id), false, { ships: ships() });
+else expect("rule 6d: met after 2 turns in sight, before the gate", Game.Diplomacy.hasMet(me, target.id), true, { ships: ships() });
 caLive.grantNode(GATE);
 for (let i = 0; i < 10 && !caLive.hasNode(GATE); i++) await settle(500);
 expect("gate granted", caLive.hasNode(GATE), true);

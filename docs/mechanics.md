@@ -287,30 +287,45 @@ An upgrade needs the civ to be able to build the target unit, so the age gates a
   Breakthrough, and the embarkation type decides, as in the Exploration world: shallow water at the Exploration
   Breakthrough, deep water with Shipbuilding's mastery or the Modern Breakthrough. This holds for every land unit,
   Settlers too. Proof: `scenarios/ocean_land.js`.
-- **No landing in the Distant Lands in the Antiquity world.** A leading civ can cross the ocean and meet the civs of
-  the Distant Lands (below), but its land units cannot go ashore there until the Exploration world. So it cannot
-  settle there, and it cannot trade with those civs: a Merchant must reach the target city to make a trade route.
-  This is the base game's rule, and the mod keeps it: the Distant Lands are a world system (see
-  [World systems](#world-systems)). Tonga's Tehina has the same limit in the base game ("Cannot disembark in Distant
-  Lands"). The game reads it from the world age's `Ages.NoVictoriesSecondaryHemisphere` (true only in Antiquity), a
-  world value with no per-civ exception. Proof: `scenarios/distant_land.js` (see [Known limits](known-limits.md),
-  U-DISTANT-LANDING).
+- **Reaching the Distant Lands in the Antiquity world (rule 6d).** The base game keeps every civ out of the Distant
+  Lands (the hemisphere without the civ's capital) until the Exploration world: no unit goes ashore there, no one
+  settles there, and no one meets their civs (Tonga's Tehina: "Cannot disembark in Distant Lands"). The engine reads
+  this from one world setting, `Ages.NoVictoriesSecondaryHemisphere`, true only for Antiquity, with no per-civ
+  exception. So up to version 0.7.0 a leading civ crossed the ocean but could not land, settle or trade there (a player
+  report). The mod treats reaching the Distant Lands as content, the one system part that it treats so (see
+  [Vision](vision.md#core-concepts)): the setting is off in the Antiquity world, and a civ that can cross the ocean can
+  land, settle and meet there, as an Exploration civ can.
+  - Only civs past their Exploration Breakthrough can cross deep ocean in the Antiquity world. On all 15 map types of
+    the game setup no Distant Lands land can be reached from a capital by land or shallow water (live checks of
+    2026-12-03), so for a civ behind its gate nothing changes.
+  - The AI gets the Exploration world's own rules for the Distant Lands, copied from the game's Exploration data at
+    each build: the AI operation "Distant Lands" (ships and a Settler), its city strategy for coastal Distant Lands
+    settlements, and the settlement score of the other hemisphere. The AI settles there late and seldom in the
+    Antiquity world (2 of 6 civs, in the last fifth of the age, in each of two test games).
+  - Trade follows the base game's trade network: it starts at the capital and links settlements within trade range,
+    so a lone colony far from home does not trade until it is linked (as in the Exploration world).
+  - The Distant Lands' systems stay with the world: treasure resources and treasure fleets, the Exploration legacy paths,
+    and victories start with the Exploration world. A town founded there in Antiquity is kept through the world
+    transition, as every settlement is.
+  - Tonga's Tehina can now go ashore in the Distant Lands too.
+  - Proof: `scenarios/distant_land.js` (with `--disable-rule 6d` the units stay on the water), `scenarios/meet_distant.js`
+    and `scenarios/distant_transition.js` (see [Testing](testing.md)).
 - **Deep-ocean damage.** In the Antiquity world, a unit on deep ocean takes the Exploration damage (11
   to 20 each turn) until its civ has Shipbuilding, as in the Exploration world. The amount is a world
   value that only the Exploration data sets, so up to version 0.3.0 nothing took damage in the
   Antiquity world (a player report). Only civs past their gate can reach deep ocean there. A civ behind
   its gate is fully protected, as in the base game's Antiquity (Tonga's Tehina may enter deep ocean in
   Antiquity). The Modern world has no deep-ocean damage, as in the base game.
-- **Meeting the civs of the Distant Lands.** In the Antiquity world the game does not let a civ meet
-  the civs of the other hemisphere. The base game lifts this only for Tonga. A civ past its
-  Exploration Breakthrough can meet them, because its ships can reach them. Up to version 0.3.0 such a
-  civ saw their cities but never met them (a player report). Only one of the two civs needs the
-  Breakthrough. The contact comes from the sea (a ship or an embarked unit near their units or cities), because
-  units cannot go ashore there in the Antiquity world.
+- **Meeting the civs of the Distant Lands.** In the base game's Antiquity world a civ cannot meet the civs of the
+  other hemisphere; the base game lifts this only for Tonga. Up to version 0.3.0 a civ past its Exploration
+  Breakthrough saw their cities but never met them (a player report). From 0.4.0 to 0.7.0 the Exploration baseline gave
+  such a civ the meeting effect (only one of the two civs needed it). Since rule 6d the world has no such block: a civ
+  meets them on contact, as in the Exploration world. The meeting effect stays in the baseline and has no work left in
+  the Antiquity world (it is kept so that saved games load).
 - Up to version 0.5.1, a civ that mastered Shipbuilding before a world transition lost the protection (and
   "deep ocean does not end the move") in the next world (a player report). See [Masteries](#masteries).
 - Proof: the scenario tests `scenarios/ocean_damage.js` and `scenarios/meet_distant.js` (see
-  [Testing](testing.md)). AI civs almost never sail deep ocean in Antiquity, so autoplay runs cannot show it.
+  [Testing](testing.md)). AI civs seldom sail deep ocean in Antiquity, so autoplay runs show it only sometimes.
 - The Exploration civs' free ship comes once per civ, at the later of its Exploration Breakthrough
   and the Exploration world.
 
@@ -320,7 +335,8 @@ These systems stay with the world age and start at the world transition, as in t
 
 - crises;
 - legacy paths, triumphs, and golden and dark ages;
-- treasure fleets and the Distant Lands;
+- treasure fleets and the Distant Lands' systems (their treasure resources and legacy paths; reaching the land itself
+  is content, rule 6d in [Ocean travel](#ocean-travel));
 - independent powers and discoveries. The base game replaces every city-state and independent at each world
   transition. In the `MINORS` records of game 1.5.1, the new world's independents have no tech and a starter army,
   with the mod (run 20261110-114253-w1) and with the control build (-w2). The `RELOADMINOR` record of the transition
@@ -383,9 +399,9 @@ in the Antiquity world before any religion could exist, and in the Modern world 
 but changed the cities that the legacy cards count (a player report). The generator finds the units in the game data
 (`religious_units` in `build_mod.py`).
 
-Two Exploration rules are not world systems, because they follow from ocean travel, which a civ gets at
-its own Breakthrough: deep-ocean damage and meeting the civs of the Distant Lands (see
-[Ocean travel](#ocean-travel)).
+Some Exploration rules are not world systems, because they follow from ocean travel, which a civ gets at
+its own Breakthrough: deep-ocean damage, and reaching the Distant Lands (landing, settling and meeting there; the one
+system part that the mod treats as content, see [Vision](vision.md#core-concepts) and [Ocean travel](#ocean-travel)).
 
 ## The civ age banner
 

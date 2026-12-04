@@ -40,7 +40,7 @@ import classification as cls
 from build_test1 import transition_script, write_xml, EXCLUDE_PATTERNS, TEXT_EXCLUDE
 
 MOD_ID = "continuous-ages"
-MOD_VERSION = "0.7.0"  # the release version (docs/releasing.md); the zip name and build-info.json use it
+MOD_VERSION = "0.8.0"  # the release version (docs/releasing.md); the zip name and build-info.json use it
 OLD_MOD_IDS = ["continuous-ages-test1"]
 MOD_NAME = "Continuous Ages"
 # Plain text in the modinfo, not text keys: the Steam Workshop uploader shows the modinfo's Name and
@@ -51,7 +51,7 @@ MOD_DESCRIPTION = """One continuous game. Each civilization moves through the ag
 HOW IT WORKS
 - Your own age: one joined tech tree with two Breakthrough techs. Research the Exploration Breakthrough and the Modern Breakthrough to enter the next age, when you are ready. A small banner shows "Your age / World age" (move or hide it in Options, Interface).
 - Civics have their own Breakthroughs: the joined civic tree has an Exploration and a Modern Breakthrough too. Research them with culture to open the next age's civics, also before your tech Breakthrough. Culture always has a use.
-- The world still moves on: the world age changes at the normal time. Crises, legacy paths, treasure fleets, the Distant Lands and victories start with the world age, as in the base game. Religion too: missionaries are trained only in the Exploration world, with no Breakthrough needed.
+- The world still moves on: the world age changes at the normal time. Crises, legacy paths, treasure fleets and victories start with the world age, as in the base game. Religion too: missionaries are trained only in the Exploration world, with no Breakthrough needed. One exception: a civilization that can cross the ocean can reach the Distant Lands (land, settle, meet their civilizations) before the world does.
 - No reset: cities stay cities, armies keep all their units, gold is not capped, old resources stay, and your techs, civics, policies and buildings stay.
 - Content waits for your age: later-age techs, units, buildings, unique items and civ abilities need that age's Breakthrough tech. Later-age civics need the civic Breakthrough. This stays true after the world moves on.
 - Units upgrade across ages, for example Phalanx to Swordsman and Pikeman to Line Infantry.
@@ -68,12 +68,14 @@ RECOMMENDED SETTINGS
 - Start age: Antiquity.
 - AI civ selection at age transition: Mirroring (default), or Current Civilization Persistence.
 
-NEW IN 0.7.0
-- Built and tested for Civilization VII 1.5.1.41. The game update turns mods off: turn Continuous Ages on again in Add-ons.
-- Units packed in a commander stay in the army at an age transition. Up to 0.6.0, the units came out of every Army Commander and Fleet Commander and stood in the capital (a player report). This also fixes the armies of AI civilizations.
-- Land units can cross deep ocean in the Antiquity age when your civilization can: with the Modern Breakthrough, or with Shipbuilding mastered. Up to 0.6.0, Scouts and other land units could not leave the coast until the world reached the Exploration age (a player report).
-- The age banner can move: Options, Interface, Continuous Ages, Age banner position (Top center, Top center lower, the four corners, Bottom center, or Hidden). Use it when the banner covers the banner of another mod (a player report).
-- Games saved with 0.6.0 continue with 0.7.0. Armies stay packed from the next age transition on; an army that is already empty stays empty. The deep-ocean change comes at once for a civilization that researches its Exploration Breakthrough after the update. A civilization that had it before the update keeps the old rule until the Exploration age.
+NEW IN 0.8.0
+- The Distant Lands in the Antiquity age: a civilization that can cross the ocean (from its Exploration Breakthrough) can now land, settle and meet the civilizations there. Up to 0.7.0, its units crossed the ocean but could not go ashore (a player report).
+- Trade with the Distant Lands follows the normal trade range, as in the Exploration age: a settlement of yours near them links them to your trade network.
+- AI civilizations use the Exploration age's own rules for the Distant Lands. They settle there late and seldom in the Antiquity age.
+- Treasure fleets, the Exploration legacy paths and victories still start with the Exploration age. A settlement founded in the Distant Lands earlier is kept at the age transition.
+- Tonga's Tehina can go ashore in the Distant Lands too.
+- Games saved with 0.7.0 continue with 0.8.0. The change comes when the game loads.
+- Built and tested for Civilization VII 1.5.1.41, as 0.7.0.
 - Known problem, also in earlier versions: when your civilization changes at an age transition, a unique unit of the old civilization that is packed in a commander (for example a Medjay) is lost. Unpack such units before the transition.
 
 STATUS
@@ -197,6 +199,7 @@ class WorldBuild:
         self.project_groups: dict[str, dict] = {}  # rules 2k and 2l (project_groups), set by main()
         self.religious_units: dict[str, set[str]] = {}  # rule 2m (religious_units), set by main()
         self.legacy_rewrites: list[tuple] = []  # rule 2l: triumph requirement sets that read the tags
+        self.distant_ai_rows: list[str] = []  # rule 6d (distant_ai_rows), set by main() for the Antiquity world
 
     # -- content ---------------------------------------------------------------
     def copy_content(self, groups):
@@ -884,6 +887,21 @@ class WorldBuild:
                       "--     the embarkation type then decides, as in the Exploration world.",
                       "INSERT INTO ProgressionTreeNodeUnlocks (ProgressionTreeNodeType, TargetKind, TargetType, UnlockDepth, Hidden) "
                       f"VALUES ('{GATES['AGE_EXPLORATION']}', 'KIND_MODIFIER', 'CA_AQ_LAND_OCEAN_TRAVEL', 1, 1);", ""]
+        # 6d. Reaching the Distant Lands is content (docs/vision.md: the one system part that is treated as content). The
+        # Antiquity world blocks every civ from landing, settling and meeting there: the engine reads the world age's
+        # Ages.NoVictoriesSecondaryHemisphere (true only for Antiquity; static disassembly of game 1.5.1.41, live tests
+        # 2026-12-03), with no per-civ exception for movement. With rule 6c a leading civ crossed the ocean but could not
+        # go ashore (a player report of 2026-12-03). Only civs past their Exploration Breakthrough can cross deep ocean in
+        # the Antiquity world (no map of the game setup links the hemispheres by land or shallow water), so the gate stays
+        # per civ. The AI gets the Exploration world's own Distant Lands rows, as the game defines them (distant_ai_rows).
+        # The Distant Lands' systems (treasure fleets, the Exploration legacy paths, victories) stay with the world.
+        if self.world == "AGE_ANTIQUITY" and "6d" not in disabled_rules(args):
+            if "NoVictoriesSecondaryHemisphere" not in [d[1] for d in self.sim.db.execute("PRAGMA table_info(Ages)")]:
+                raise SystemExit("rule 6d: Ages.NoVictoriesSecondaryHemisphere not found (game patch?)")
+            lines += ["-- 6d. The Distant Lands are reachable in the Antiquity world: a civ that can cross the ocean can land,",
+                      "--     settle and meet there; the AI gets the Exploration world's Distant Lands rows.",
+                      "UPDATE Ages SET NoVictoriesSecondaryHemisphere = 0 WHERE AgeType = 'AGE_ANTIQUITY';",
+                      *self.distant_ai_rows, ""]
         if "civic-gate" in disabled_rules(args):
             # Negative control (test build): the 0.2.1 dead end again. A prereq in another tree never opens, so no
             # civ can research the Exploration civic Breakthrough; the BANK and CIVICGATE checks must fail.
@@ -1933,6 +1951,10 @@ RULE_PROOFS = {
     "6b": "ocean_damage.js",
     "6c": "ocean_land.js (a Scout on the coast enters deep ocean with the Modern Breakthrough, or with Shipbuilding mastered; "
           "with the Exploration Breakthrough only it does not; the same in the Exploration world)",
+    "6d": "distant_land.js (a Scout, Settler and Merchant go ashore in the Distant Lands in the Antiquity world; with "
+          "--disable-rule 6d they stay on the water; the Exploration world as the reference); meet_distant.js (both builds); "
+          "distant_transition.js (a town founded there in Antiquity is kept through the Exploration transition); AI settlements "
+          "in the Distant Lands in the Antiquity world (DISTANT LANDS section of the report, AI_CityStrategy.csv)",
     "7": "test setting",
 }
 
@@ -1947,6 +1969,7 @@ def check_rule_proofs(sql: str, world: str) -> None:
 # the rule's test fails without it (docs/testing.md, "A new check must fail once").
 DISABLE_RULES = {"2i": "unique units block their base units again", "6b": "no deep-ocean damage in the Antiquity world",
                  "6c": "land units cannot enter deep ocean in the Antiquity world (up to 0.6.0)",
+                 "6d": "no landing, settling or meeting in the Distant Lands in the Antiquity world, and no AI Distant Lands rows (up to 0.7.0)",
                  "army": "units packed in a commander come back unpacked, in the capital, after a world transition (up to 0.6.0)",
                  "meet": "no meeting flag at the Exploration Breakthrough", "civic-gate": "the 0.2.1 civic dead end",
                  "oldres": "kept resources of an earlier age have no effects and the first age's text (up to 0.4.0)",
@@ -1986,48 +2009,59 @@ PROBES = {
     "attach": [],
     # Negative control of ocean_cross_world.js: Shipbuilding does not give its deep-ocean protection (SQL only).
     "ocean_unprotected": [],
-    # Is the Antiquity block on land units in the Distant Lands the Ages column NoVictoriesSecondaryHemisphere (static
-    # disassembly of 1.5.1.41, a player report of 2026-12-03)? The column false in the Antiquity world (SQL only;
-    # world-wide, so a probe, not a rule). Read with distant_land.js.
-    "distant_open": [],
-    # distant_open plus the Exploration AI's "Distant Lands" operation (age-exploration/data/ai-exploration.xml: a naval
-    # team with a Settler, and the city strategy for coastal Distant Lands settlements) in the Antiquity world. Does the AI
-    # of a civ past its Breakthrough then cross and settle there in Antiquity (2026-12-03)?
-    "distant_open_ai": [],
-    # distant_open_ai plus the Exploration AI's settlement score "Foreign Hemisphere" +200 (ai-exploration.xml, "Default
-    # Exploration Settlement Plot Evaluations"). With distant_open_ai the operation ran but no AI civ settled there in
-    # Antiquity; in the Exploration world 5 of 6 did (2026-12-03). Is this score the difference?
-    "distant_open_ai_settle": [],
 }
-DISTANT_AI_SETTLE_ROWS = [
-    "INSERT OR IGNORE INTO AiListTypes (ListType) VALUES ('Default Exploration Settlement Plot Evaluations');",
-    "INSERT OR IGNORE INTO AiLists (LeaderType, ListType, System) "
-    "VALUES ('TRAIT_LEADER_MAJOR_CIV', 'Default Exploration Settlement Plot Evaluations', 'SettlementPlotEvaluations');",
-    "INSERT OR IGNORE INTO AiFavoredItems (Favored, Item, ListType, Value, TooltipString) VALUES (0, 'Foreign Hemisphere', "
-    "'Default Exploration Settlement Plot Evaluations', 200, 'LOC_SETTLEMENT_RECOMMENDATION_FOREIGN_HEMISPHERE');",
-]
-# The rows of the Exploration AI's "Distant Lands" operation that the Antiquity world lacks (from the simulated databases
-# of game 1.5.1.41, 2026-12-03; probe distant_open_ai).
-DISTANT_AI_ROWS = [
-    "INSERT OR IGNORE INTO TargetTypes (TargetType) VALUES ('TARGET_DISTANT_LANDS');",
-    "INSERT OR IGNORE INTO AiOperationTypes (OperationType) VALUES ('DISTANT_LANDS_EXPLORATION');",
-    "INSERT OR IGNORE INTO AiFavoredItems (Favored, Item, ListType, Value) VALUES (1, 'DISTANT_LANDS_EXPLORATION', 'BaseOperationsLimits', 4);",
-    "INSERT OR IGNORE INTO AllowedOperations (ListType, OperationDef) VALUES ('Major Civ Operations', 'Distant Lands');",
-    "INSERT OR IGNORE INTO AiOperationDefs (OperationName, AllowTargetUpdate, BehaviorTree, EnemyType, MaxTargetDistInArea, "
-    "MaxTargetDistInRegion, MaxTargetDistInWorld, MaxTargetStrength, Priority, SelfStart, TargetType) "
-    "VALUES ('Distant Lands', 1, 'Explore Distant Lands', 'NONE', -1, -1, -1, -1, 4, 1, 'TARGET_DISTANT_LANDS');",
-    "INSERT OR IGNORE INTO AiTeams (TeamName) VALUES ('Naval Explorers');",
-    "INSERT OR IGNORE INTO AiOperationTeams (OperationName, TeamName, InitialStrengthAdvantage, OngoingStrengthAdvantage) "
-    "VALUES ('Distant Lands', 'Naval Explorers', -1, -1);",
-    "INSERT OR IGNORE INTO OpTeamRequirements (ClassTag, TeamName, MaxNumber, MinNumber) VALUES ('UNIT_CLASS_NAVAL', 'Naval Explorers', 5, 1);",
-    "INSERT OR IGNORE INTO OpTeamRequirements (ClassTag, TeamName, MaxNumber) VALUES ('UNIT_CLASS_FLEET_COMMANDER', 'Naval Explorers', 1);",
-    "INSERT OR IGNORE INTO OpTeamRequirements (ClassTag, TeamName, MaxNumber) VALUES ('UNIT_CLASS_CREATE_TOWN', 'Naval Explorers', 1);",
-    "INSERT OR IGNORE INTO Strategies (StrategyType, CityStrategy, MaxNumConditionsNeeded, MinConditionPercentage, MinNumConditionsNeeded) "
-    "VALUES ('CITY_STRATEGY_COASTAL_DISTANT_LAND', 1, 2, 25, 2);",
-    "INSERT OR IGNORE INTO StrategyConditions (ConditionFunction, StrategyType, ThresholdValue) VALUES ('DistantLandSettlement', 'CITY_STRATEGY_COASTAL_DISTANT_LAND', 1);",
-    "INSERT OR IGNORE INTO StrategyConditions (ConditionFunction, StrategyType, ThresholdValue) VALUES ('HasCoastalDistrict', 'CITY_STRATEGY_COASTAL_DISTANT_LAND', 1);",
-    # Not copied: Strategy_Priorities CityStrategyBuildingsBiases (a building-bias list that the Antiquity world lacks).
-]
+
+# Rule 6d: the Exploration AI's Distant Lands rows, copied into the Antiquity world as the game defines them: the AI
+# operation "Distant Lands" (a naval team with a Settler), its city strategy for coastal Distant Lands settlements, and
+# the settlement score of the other hemisphere ("Default Exploration Settlement Plot Evaluations": Foreign Hemisphere
+# +200; ai-exploration.xml). Without the score the AI did not settle there in Antiquity (2026-12-03: 0 colonies in run
+# 20261203-225057-w3, 2 with it in 225048-w2; 8 in the Exploration world, 224021-w2). A row is found by one of these
+# values in the Exploration data and copied when the Antiquity world lacks it.
+DISTANT_AI_KEYS = ("Distant Lands", "DISTANT_LANDS_EXPLORATION", "TARGET_DISTANT_LANDS", "Naval Explorers",
+                   "CITY_STRATEGY_COASTAL_DISTANT_LAND", "Default Exploration Settlement Plot Evaluations")
+DISTANT_AI_TABLES = ("AiListTypes", "TargetTypes", "AiOperationTypes", "AiTeams", "Strategies", "AiLists", "AiFavoredItems",
+                     "AllowedOperations", "AiOperationDefs", "AiOperationTeams", "OpTeamRequirements", "StrategyConditions",
+                     "Strategy_Priorities")
+
+
+def distant_ai_rows(game: Path) -> list[str]:
+    """Rule 6d's AI rows: INSERT statements for the Antiquity world. Read from the base game without DLC, so that no row
+    names a DLC's data (a game without that DLC would then fail to load: the 2026-11-07 Babylon xref). A row whose list
+    the Antiquity world lacks is left out (Strategy_Priorities CityStrategyBuildingsBiases, a building-bias list)."""
+    ex = c.simulate(game, "AGE_EXPLORATION", include_dlc=False).db
+    aq = c.simulate(game, "AGE_ANTIQUITY", include_dlc=False).db
+    lists = {r[0] for r in aq.execute("SELECT ListType FROM AiListTypes")}
+    out = []
+    for t in DISTANT_AI_TABLES:
+        cols = [d[1] for d in ex.execute(f"PRAGMA table_info([{t}])")]
+        if not cols or cols != [d[1] for d in aq.execute(f"PRAGMA table_info([{t}])")]:
+            raise SystemExit(f"rule 6d: the AI table {t} differs between the Exploration and Antiquity data (game patch?)")
+        where = " AND ".join(f"[{k}] IS ?" for k in cols)
+        for row in ex.execute(f"SELECT * FROM [{t}]"):
+            if not any(isinstance(v, str) and v in DISTANT_AI_KEYS for v in row):
+                continue
+            if aq.execute(f"SELECT 1 FROM [{t}] WHERE {where}", row).fetchone():
+                continue
+            rec = dict(zip(cols, row))
+            if t == "AiListTypes":
+                lists.add(rec["ListType"])
+            elif t == "AllowedOperations":
+                # Its lists ('Major Civ Operations') are not AiListTypes rows: the Antiquity world must use the list here.
+                # (A first form tested every ListType against AiListTypes, dropped this row, and no AI civ started the
+                # operation: run 20261203-233048-w2.)
+                if not aq.execute("SELECT 1 FROM AllowedOperations WHERE ListType = ?", (rec["ListType"],)).fetchone():
+                    continue
+            elif "ListType" in rec and rec["ListType"] not in lists:
+                continue
+            vals = ", ".join("NULL" if v is None else str(v) if isinstance(v, (int, float)) else "'" + str(v).replace("'", "''") + "'"
+                             for v in row)
+            out.append(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({vals});")
+    text = "\n".join(out)
+    for need in ("INSERT INTO AiOperationDefs", "INSERT INTO AllowedOperations", "'Foreign Hemisphere'",
+                 "INSERT INTO OpTeamRequirements", "INSERT INTO AiOperationTeams"):
+        if need not in text:
+            raise SystemExit(f"rule 6d: the Exploration AI's Distant Lands rows were not found ({need}; game patch?)")
+    return out
 
 
 def probe_modifiers(name: str) -> tuple[list[ET.Element], list[str], list[str]]:
@@ -2040,16 +2074,6 @@ def probe_modifiers(name: str) -> tuple[list[ET.Element], list[str], list[str]]:
         return [m], ["INSERT INTO GameModifiers (ModifierId) VALUES ('CA_PROBE_GAME_UNLOCK');"], [{"id": "CA_PROBE_GAME_UNLOCK"}]
     if name == "ocean_unprotected":
         return [], ["DELETE FROM ProgressionTreeNodeUnlocks WHERE TargetKind = 'KIND_MODIFIER' AND TargetType = 'MOD_TECH_EX_NO_OCEAN_DAMAGE';"], []
-    if name in ("distant_open", "distant_open_ai", "distant_open_ai_settle"):
-        sql = ["UPDATE Ages SET NoVictoriesSecondaryHemisphere = 0 WHERE AgeType = 'AGE_ANTIQUITY';"]
-        if name != "distant_open":
-            # Only where the operation is missing (the Antiquity world): some of these tables have no unique key. The
-            # operation's own row goes last, so the condition holds for every row before it.
-            extra = DISTANT_AI_SETTLE_ROWS if name == "distant_open_ai_settle" else []
-            rows = sorted(DISTANT_AI_ROWS + extra, key=lambda r: "INTO AiOperationDefs" in r)
-            sql += [r.replace("INSERT OR IGNORE INTO", "INSERT INTO").replace(" VALUES (", " SELECT ")[:-2]
-                    + " WHERE NOT EXISTS (SELECT 1 FROM AiOperationDefs WHERE OperationName = 'Distant Lands');" for r in rows]
-        return [], sql, []
     for mid, attrs, unit, extra, turn in PROBES[name]:
         m = ET.Element(f"{g}Modifier", {"id": mid, "collection": "COLLECTION_OWNER", "effect": "EFFECT_PLAYER_DISABLE_BUILD_UNIT", **attrs})
         reqs = ET.SubElement(m, f"{g}OwnerRequirements")
@@ -2218,6 +2242,8 @@ def main() -> None:
         groups = other_age_groups(base_mods, world)
         b.copy_content(groups)
         b.copy_text(groups, all_mods)
+        if b.world == "AGE_ANTIQUITY" and "6d" not in disabled_rules(args):
+            b.distant_ai_rows = distant_ai_rows(game)
         sql, defs = b.rules()
         check_rule_proofs(sql, b.w)
         if args.probe:

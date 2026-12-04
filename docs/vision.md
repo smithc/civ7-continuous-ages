@@ -32,7 +32,7 @@ comes, nothing resets: units, techs, civics, cities, buildings, gold and policie
 3. **Snowballing is allowed.** A civ that plays well can stay ahead and grow its lead.
 4. **The base game's age transitions stay.** The world still moves through Antiquity, Exploration and
    Modern. Each world age still starts its own systems: crises, legacy paths, treasure fleets, the
-   Distant Lands, and the final victories.
+   Distant Lands' systems, and the final victories.
 5. **No content before its time.** A civ cannot build, research or use content of an age it has not
    entered, even after the world has moved on. Each tree has its own gate: tech content needs the
    tech Breakthrough, and civic content needs the civic Breakthrough.
@@ -51,7 +51,7 @@ comes, nothing resets: units, techs, civics, cities, buildings, gold and policie
 | **Breakthrough** | Two new techs in the joined tech tree (the Exploration Breakthrough and the Modern Breakthrough), and two new civics of the same names in the joined civic tree. A tech Breakthrough is the gate to the next age's techs and content; a civic Breakthrough is the gate to the next age's civics and what they unlock. |
 | **Joined trees** | The techs of all three ages form one tech tree, and the main civics form one civic tree. Research is never reset, because the tree is the same in every world age. |
 | **Content** | What a civ researches, builds or uses: techs, civics, units, buildings, improvements, traditions, great people, civ abilities and unique items. Content from all ages is loaded in every world age and locked per civ by its Breakthroughs. |
-| **Systems** | Mechanics that the world sets up: crises, legacy paths and triumphs, treasure fleets, the Distant Lands, independent powers, discoveries, victories, religion, and the governments offered at a world transition. Systems stay with their world age. |
+| **Systems** | Mechanics that the world sets up: crises, legacy paths and triumphs, treasure fleets, the Distant Lands' systems (their treasure resources and legacy paths), independent powers, discoveries, victories, religion, and the governments offered at a world transition. Systems stay with their world age. |
 
 The split between content and systems is the core rule of the mod. Content follows the civ. Systems
 follow the world. Systems need setup that the game does only at a world transition (for example the
@@ -63,6 +63,23 @@ projects that give victory points or a triumph are built once per game, at the c
 counts when the world reaches that age (see [Mechanics](mechanics.md#world-systems)). Religious units follow
 religion: they are trained and kept only in the Exploration world, where religions spread (see
 [Mechanics](mechanics.md#world-systems)).
+
+**One exception: reaching the Distant Lands is content.** The base game keeps every civ out of the Distant Lands until
+the Exploration world: no landing, no settling, no meeting their civs. The mod treats this one part as content that
+comes with ocean travel, at the civ's Exploration Breakthrough, as the Exploration world would give it. A civ that can
+cross the ocean can land, settle and meet there in the Antiquity world, and the AI uses the Exploration world's own
+rules for it (see [Mechanics](mechanics.md#ocean-travel)). The exception is deliberately narrow, and the core rule
+stands:
+
+- It is gated by the civ's own age. Only a civ past its Exploration Breakthrough can cross deep ocean in the Antiquity
+  world, and on no map of the game setup are the two halves joined by land or shallow water.
+- Only reaching the land is content. The Distant Lands' systems stay with the world: treasure resources and treasure
+  fleets, the Exploration legacy paths and their points, and victories start with the Exploration world, as in the base
+  game. A settlement founded there early counts for them from then on, as any settlement that a civ keeps.
+- The engine keeps this block in one world setting, not per civ, so the mod turns it off for the whole Antiquity world;
+  the ocean gate keeps the effect per civ.
+
+No other system is treated this way. A new case goes through the core rule above, not through this exception.
 
 ## What the mod does not change
 
