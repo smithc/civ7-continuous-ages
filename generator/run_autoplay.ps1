@@ -223,7 +223,10 @@ while (-not $proc.HasExited -and [DateTime]::UtcNow -lt $deadline) {
         }
     }
     if ($StallMinutes -gt 0 -and -not $proc.HasExited) {
-        $last = ($watched | Where-Object { Test-Path $_ } | ForEach-Object { (Get-Item $_).LastWriteTimeUtc } | Measure-Object -Maximum).Maximum
+        # A file can vanish between Test-Path and Get-Item when the game clears its Logs folder at a start; with
+        # $ErrorActionPreference Stop that ended the runner (set 20261204-002510, item default3003: COULD NOT RUN).
+        $last = ($watched | Where-Object { Test-Path $_ } | ForEach-Object { (Get-Item -LiteralPath $_ -ErrorAction SilentlyContinue).LastWriteTimeUtc } |
+                 Where-Object { $_ } | Measure-Object -Maximum).Maximum
         if ($last -and $last -gt $start -and ([DateTime]::UtcNow - $last).TotalMinutes -ge $StallMinutes) {
             Write-Host "HANG: no change in UI.log or RandCalls.csv for $StallMinutes minutes (last at $($last.ToLocalTime())); closing the game."
             $hung = $true
