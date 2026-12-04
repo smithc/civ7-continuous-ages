@@ -1990,7 +1990,33 @@ PROBES = {
     # disassembly of 1.5.1.41, a player report of 2026-12-03)? The column false in the Antiquity world (SQL only;
     # world-wide, so a probe, not a rule). Read with distant_land.js.
     "distant_open": [],
+    # distant_open plus the Exploration AI's "Distant Lands" operation (age-exploration/data/ai-exploration.xml: a naval
+    # team with a Settler, and the city strategy for coastal Distant Lands settlements) in the Antiquity world. Does the AI
+    # of a civ past its Breakthrough then cross and settle there in Antiquity (2026-12-03)?
+    "distant_open_ai": [],
 }
+# The rows of the Exploration AI's "Distant Lands" operation that the Antiquity world lacks (from the simulated databases
+# of game 1.5.1.41, 2026-12-03; probe distant_open_ai).
+DISTANT_AI_ROWS = [
+    "INSERT OR IGNORE INTO TargetTypes (TargetType) VALUES ('TARGET_DISTANT_LANDS');",
+    "INSERT OR IGNORE INTO AiOperationTypes (OperationType) VALUES ('DISTANT_LANDS_EXPLORATION');",
+    "INSERT OR IGNORE INTO AiFavoredItems (Favored, Item, ListType, Value) VALUES (1, 'DISTANT_LANDS_EXPLORATION', 'BaseOperationsLimits', 4);",
+    "INSERT OR IGNORE INTO AllowedOperations (ListType, OperationDef) VALUES ('Major Civ Operations', 'Distant Lands');",
+    "INSERT OR IGNORE INTO AiOperationDefs (OperationName, AllowTargetUpdate, BehaviorTree, EnemyType, MaxTargetDistInArea, "
+    "MaxTargetDistInRegion, MaxTargetDistInWorld, MaxTargetStrength, Priority, SelfStart, TargetType) "
+    "VALUES ('Distant Lands', 1, 'Explore Distant Lands', 'NONE', -1, -1, -1, -1, 4, 1, 'TARGET_DISTANT_LANDS');",
+    "INSERT OR IGNORE INTO AiTeams (TeamName) VALUES ('Naval Explorers');",
+    "INSERT OR IGNORE INTO AiOperationTeams (OperationName, TeamName, InitialStrengthAdvantage, OngoingStrengthAdvantage) "
+    "VALUES ('Distant Lands', 'Naval Explorers', -1, -1);",
+    "INSERT OR IGNORE INTO OpTeamRequirements (ClassTag, TeamName, MaxNumber, MinNumber) VALUES ('UNIT_CLASS_NAVAL', 'Naval Explorers', 5, 1);",
+    "INSERT OR IGNORE INTO OpTeamRequirements (ClassTag, TeamName, MaxNumber) VALUES ('UNIT_CLASS_FLEET_COMMANDER', 'Naval Explorers', 1);",
+    "INSERT OR IGNORE INTO OpTeamRequirements (ClassTag, TeamName, MaxNumber) VALUES ('UNIT_CLASS_CREATE_TOWN', 'Naval Explorers', 1);",
+    "INSERT OR IGNORE INTO Strategies (StrategyType, CityStrategy, MaxNumConditionsNeeded, MinConditionPercentage, MinNumConditionsNeeded) "
+    "VALUES ('CITY_STRATEGY_COASTAL_DISTANT_LAND', 1, 2, 25, 2);",
+    "INSERT OR IGNORE INTO StrategyConditions (ConditionFunction, StrategyType, ThresholdValue) VALUES ('DistantLandSettlement', 'CITY_STRATEGY_COASTAL_DISTANT_LAND', 1);",
+    "INSERT OR IGNORE INTO StrategyConditions (ConditionFunction, StrategyType, ThresholdValue) VALUES ('HasCoastalDistrict', 'CITY_STRATEGY_COASTAL_DISTANT_LAND', 1);",
+    # Not copied: Strategy_Priorities CityStrategyBuildingsBiases (a building-bias list that the Antiquity world lacks).
+]
 
 
 def probe_modifiers(name: str) -> tuple[list[ET.Element], list[str], list[str]]:
@@ -2003,8 +2029,15 @@ def probe_modifiers(name: str) -> tuple[list[ET.Element], list[str], list[str]]:
         return [m], ["INSERT INTO GameModifiers (ModifierId) VALUES ('CA_PROBE_GAME_UNLOCK');"], [{"id": "CA_PROBE_GAME_UNLOCK"}]
     if name == "ocean_unprotected":
         return [], ["DELETE FROM ProgressionTreeNodeUnlocks WHERE TargetKind = 'KIND_MODIFIER' AND TargetType = 'MOD_TECH_EX_NO_OCEAN_DAMAGE';"], []
-    if name == "distant_open":
-        return [], ["UPDATE Ages SET NoVictoriesSecondaryHemisphere = 0 WHERE AgeType = 'AGE_ANTIQUITY';"], []
+    if name in ("distant_open", "distant_open_ai"):
+        sql = ["UPDATE Ages SET NoVictoriesSecondaryHemisphere = 0 WHERE AgeType = 'AGE_ANTIQUITY';"]
+        if name == "distant_open_ai":
+            # Only where the operation is missing (the Antiquity world): some of these tables have no unique key. The
+            # operation's own row goes last, so the condition holds for every row before it.
+            rows = sorted(DISTANT_AI_ROWS, key=lambda r: "INTO AiOperationDefs" in r)
+            sql += [r.replace("INSERT OR IGNORE INTO", "INSERT INTO").replace(" VALUES (", " SELECT ")[:-2]
+                    + " WHERE NOT EXISTS (SELECT 1 FROM AiOperationDefs WHERE OperationName = 'Distant Lands');" for r in rows]
+        return [], sql, []
     for mid, attrs, unit, extra, turn in PROBES[name]:
         m = ET.Element(f"{g}Modifier", {"id": mid, "collection": "COLLECTION_OWNER", "effect": "EFFECT_PLAYER_DISABLE_BUILD_UNIT", **attrs})
         reqs = ET.SubElement(m, f"{g}OwnerRequirements")

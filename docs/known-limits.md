@@ -380,16 +380,22 @@ Antiquity turns 100 and 135, Exploration turns 60 and 135, Modern turn 60), each
 
 ## Ideas not built
 
-- **Early Distant Lands (a setup option, off by default).** The option would set `Ages.NoVictoriesSecondaryHemisphere`
-  to false in the Antiquity world (the probe build `--probe distant_open` does this; see U-DISTANT-LANDING). Then a
-  civ that can cross the ocean could land and settle in the Distant Lands before the Exploration world (a town founded
-  there stayed the civ's, on its plot, through the Exploration transition: 20261203-205820-w1). Landing alone does not
-  give trade: a Merchant that stood in a distant capital was refused for range (20261203-205612-w1), as in the
-  Exploration world at the start of a game (205429-w1: "Out of range"). Trade needs a town or a port in range. Limits:
-  it is a world value, so it also changes Tonga's Tehina and the meeting block for all civs. The same flag is read by
-  the plot check for settling and building and by a revolt-related function; its effect on the Antiquity victory
-  rules is not known. Cities in the Distant Lands before the Exploration transition, which sets up the Distant Lands,
-  are not tested. The AI almost never crosses the ocean in Antiquity, so the option would help human players most.
+- **Early Distant Lands.** Set `Ages.NoVictoriesSecondaryHemisphere` to false in the Antiquity world (the probe build
+  `--probe distant_open` does this; see U-DISTANT-LANDING). Found in live tests on 2026-12-03 (game 1.5.1.41):
+  - A civ that can cross the ocean can land and settle there. A town founded there stayed the civ's, on its plot,
+    through the Exploration transition (20261203-205820-w1).
+  - Trade follows the base game's trade network, which starts at the capital and links settlements within trade
+    range. A lone colony far from the capital is not in it, in the Exploration world too: no route from a town 4 plots
+    from a distant capital (Exploration world 213459-w1; Antiquity with the switch 213714-w1). The Antiquity sea range
+    is 30 (Exploration: 45).
+  - On all 15 map types of the game setup (one seed each), no Distant Lands land can be reached from the capital by
+    land or shallow water, so only civs past their Breakthrough reach it (20261203-220707-w1 to 222758-w1).
+  - The AI does not use it: with the switch and the Exploration AI's "Distant Lands" operation loaded in Antiquity
+    (`--probe distant_open_ai`), no AI civ landed or settled there up to 94 % of the age, although all 6 had their
+    Breakthrough by turn 81 (20261203-215818-w1; the switch alone changed nothing: 214613-w1).
+  - Not known: the flag's other readers (the plot check for building, a revolt-related function, a victory rule), the
+    Exploration legacy score of such a town (0 at the load and after one turn), and Tonga's Tehina.
+  Not built: the AI would not use it, so it would be an advantage for human players only.
 
 - **Cheap re-research for U-CIVTREE.** One modifier per Antiquity civ tree, with a large research
   speed-up (`EFFECT_PLAYER_ADJUST_PROGRESSION_TREE_EFFICIENCY`) for civs past the Exploration
