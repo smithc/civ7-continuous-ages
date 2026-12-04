@@ -24,7 +24,7 @@ differ in both directions:
 
 | Case | Example | What the civ has |
 | --- | --- | --- |
-| **Ahead of the world** | A civ researches the Exploration Breakthrough while the world is in Antiquity | Exploration techs, units and buildings, ocean travel; not the Exploration world systems (treasure fleets, Distant Lands legacy paths) until the world gets there |
+| **Ahead of the world** | A civ researches the Exploration Breakthrough while the world is in Antiquity | Exploration techs, units and buildings, ocean travel, meeting the civs of the Distant Lands; not the Exploration world systems (treasure fleets, landing, settling and trade in the Distant Lands, legacy paths) until the world gets there |
 | **Same as the world** | The normal case | Everything of its age |
 | **Behind the world** | The world enters Exploration, but the civ has not researched the Exploration Breakthrough | Its Antiquity content and everything it built; no Exploration content until its Breakthrough; the Exploration world systems run around it |
 
@@ -132,7 +132,9 @@ Breakthrough, then the Zamindar). Up to version 0.3.0 it could not (a player rep
 - Every civ starts in Antiquity.
 - A civ that researches the Exploration Breakthrough gets Exploration techs, units and buildings,
   and ocean travel. The deep-ocean rules apply until Shipbuilding: deep ocean ends the turn, and units
-  there take damage. The civ can meet the civs of the Distant Lands. A civ that researches the
+  there take damage. The civ can meet the civs of the Distant Lands, but its units cannot go ashore
+  there, so it cannot settle there or trade with them until the Exploration world (as in the base
+  game, see [Mechanics](mechanics.md#ocean-travel)). A civ that researches the
   Exploration civic Breakthrough gets the Exploration civics.
 - Exploration world systems (treasure fleets, the Distant Lands, Exploration legacy paths) do not
   start. Antiquity legacy paths and crises run as in the base game.

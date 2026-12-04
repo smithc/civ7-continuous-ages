@@ -1986,6 +1986,10 @@ PROBES = {
     "attach": [],
     # Negative control of ocean_cross_world.js: Shipbuilding does not give its deep-ocean protection (SQL only).
     "ocean_unprotected": [],
+    # Is the Antiquity block on land units in the Distant Lands the Ages column NoVictoriesSecondaryHemisphere (static
+    # disassembly of 1.5.1.41, a player report of 2026-12-03)? The column false in the Antiquity world (SQL only;
+    # world-wide, so a probe, not a rule). Read with distant_land.js.
+    "distant_open": [],
 }
 
 
@@ -1999,6 +2003,8 @@ def probe_modifiers(name: str) -> tuple[list[ET.Element], list[str], list[str]]:
         return [m], ["INSERT INTO GameModifiers (ModifierId) VALUES ('CA_PROBE_GAME_UNLOCK');"], [{"id": "CA_PROBE_GAME_UNLOCK"}]
     if name == "ocean_unprotected":
         return [], ["DELETE FROM ProgressionTreeNodeUnlocks WHERE TargetKind = 'KIND_MODIFIER' AND TargetType = 'MOD_TECH_EX_NO_OCEAN_DAMAGE';"], []
+    if name == "distant_open":
+        return [], ["UPDATE Ages SET NoVictoriesSecondaryHemisphere = 0 WHERE AgeType = 'AGE_ANTIQUITY';"], []
     for mid, attrs, unit, extra, turn in PROBES[name]:
         m = ET.Element(f"{g}Modifier", {"id": mid, "collection": "COLLECTION_OWNER", "effect": "EFFECT_PLAYER_DISABLE_BUILD_UNIT", **attrs})
         reqs = ET.SubElement(m, f"{g}OwnerRequirements")

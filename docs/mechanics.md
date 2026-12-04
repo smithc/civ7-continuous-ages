@@ -286,9 +286,15 @@ An upgrade needs the civ to be able to build the target unit, so the age gates a
   game reaches Exploration"). Now deep ocean is valid terrain for the land units of a civ past its Exploration
   Breakthrough, and the embarkation type decides, as in the Exploration world: shallow water at the Exploration
   Breakthrough, deep water with Shipbuilding's mastery or the Modern Breakthrough. This holds for every land unit,
-  Settlers too: a leading civ can reach and settle the Distant Lands in the Antiquity world, as an Exploration civ
-  can. The Distant Lands' world systems (treasure fleets, the Exploration legacy paths) still wait for the Exploration
-  world. Proof: `scenarios/ocean_land.js`.
+  Settlers too. Proof: `scenarios/ocean_land.js`.
+- **No landing in the Distant Lands in the Antiquity world.** A leading civ can cross the ocean and meet the civs of
+  the Distant Lands (below), but its land units cannot go ashore there until the Exploration world. So it cannot
+  settle there, and it cannot trade with those civs: a Merchant must reach the target city to make a trade route.
+  This is the base game's rule, and the mod keeps it: the Distant Lands are a world system (see
+  [World systems](#world-systems)). Tonga's Tehina has the same limit in the base game ("Cannot disembark in Distant
+  Lands"). The game reads it from the world age's `Ages.NoVictoriesSecondaryHemisphere` (true only in Antiquity), a
+  world value with no per-civ exception. Proof: `scenarios/distant_land.js` (see [Known limits](known-limits.md),
+  U-DISTANT-LANDING).
 - **Deep-ocean damage.** In the Antiquity world, a unit on deep ocean takes the Exploration damage (11
   to 20 each turn) until its civ has Shipbuilding, as in the Exploration world. The amount is a world
   value that only the Exploration data sets, so up to version 0.3.0 nothing took damage in the
@@ -299,7 +305,8 @@ An upgrade needs the civ to be able to build the target unit, so the age gates a
   the civs of the other hemisphere. The base game lifts this only for Tonga. A civ past its
   Exploration Breakthrough can meet them, because its ships can reach them. Up to version 0.3.0 such a
   civ saw their cities but never met them (a player report). Only one of the two civs needs the
-  Breakthrough.
+  Breakthrough. The contact comes from the sea (a ship or an embarked unit near their units or cities), because
+  units cannot go ashore there in the Antiquity world.
 - Up to version 0.5.1, a civ that mastered Shipbuilding before a world transition lost the protection (and
   "deep ocean does not end the move") in the next world (a player report). See [Masteries](#masteries).
 - Proof: the scenario tests `scenarios/ocean_damage.js` and `scenarios/meet_distant.js` (see
