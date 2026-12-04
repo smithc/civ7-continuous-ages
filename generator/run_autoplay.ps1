@@ -71,10 +71,16 @@ $suite = Join-Path $env:TEMP (Split-Path -Leaf $template)
 $text = (Get-Content -Raw $template) -replace 'Turns=\d+', "Turns=$Turns" -replace 'ObserveAs=\w+', "ObserveAs=$ObserveAs"
 foreach ($kv in ($Set -split ';' | Where-Object { $_ -match '=' })) {
     $key, $value = $kv -split '=', 2
-    $pattern = "\b$([regex]::Escape($key))=[^,}]*"
-    if ($text -match $pattern) { $text = [regex]::new($pattern).Replace($text, "$key=$value", 1) }
-    else { $text = [regex]::new('(Test=\w+)').Replace($text, "`$1, $key=$value", 1) }
+    # A quoted value in the suite (MapScript=\"{base-standard}maps/...\") runs to its closing quote; an unquoted one to
+    # the next ',' or '}'. iterate.py sends values with braces or spaces already in escaped quotes (gamepool.suite_value).
+    $pattern = '\b' + [regex]::Escape($key) + '=(?:\\"[^"]*\\"|[^,}]*)'
+    $pair = "$key=$value"
+    if ($text -match $pattern) { $text = [regex]::new($pattern).Replace($text, { param($m) $pair }, 1) }
+    else { $text = [regex]::new('(Test=\w+)').Replace($text, { param($m) "$($m.Groups[1].Value), $pair" }, 1) }
 }
+# A suite that is not valid JSON is not read: the game then starts at its main menu without the test (3 Dec 2026).
+try { $null = $text | ConvertFrom-Json -ErrorAction Stop }
+catch { Write-Host "FAIL: the suite with -Set '$Set' is not valid JSON: $($_.Exception.Message)"; exit 2 }
 [System.IO.File]::WriteAllText($suite, $text, (New-Object System.Text.UTF8Encoding $false))
 
 # A crash reporter window left by an earlier run (for example an exit crash) keeps Steam from

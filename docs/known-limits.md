@@ -390,12 +390,21 @@ Antiquity turns 100 and 135, Exploration turns 60 and 135, Modern turn 60), each
     is 30 (Exploration: 45).
   - On all 15 map types of the game setup (one seed each), no Distant Lands land can be reached from the capital by
     land or shallow water, so only civs past their Breakthrough reach it (20261203-220707-w1 to 222758-w1).
-  - The AI does not use it: with the switch and the Exploration AI's "Distant Lands" operation loaded in Antiquity
-    (`--probe distant_open_ai`), no AI civ landed or settled there up to 94 % of the age, although all 6 had their
-    Breakthrough by turn 81 (20261203-215818-w1; the switch alone changed nothing: 214613-w1).
+  - The AI's colonization is game data, not engine code. The switch alone changed nothing for the AI (214613-w1). The
+    Exploration data adds the AI operation "Distant Lands" (`ai-exploration.xml`; a naval team with a Settler) and the
+    settlement score "Foreign Hemisphere" +200 (`Default Exploration Settlement Plot Evaluations`). The Antiquity score
+    (`AI_Base.xml`, `Default Settlement Plot Evaluations`) has no such bonus and lowers sites far from the civ's own
+    cities. Runs (techs at 20 % cost, the AI logs `AI_Operation.csv`, `AI_CityStrategy.csv`, `UnitOperations.log`):
+    - Exploration world, base data: 8 Distant Lands settlements of 5 civs in 120 turns (20261203-224021-w2).
+    - Antiquity, switch and operation (`--probe distant_open_ai`): the operation ran from turn 3 but rarely got its
+      ships and Settler; no colony to the end of the age (225057-w3; 215818-w1). Marathon with techs at 5 %: one
+      colony, at 67 % of the age (223643-w1).
+    - Antiquity, switch, operation and the settlement score (`--probe distant_open_ai_settle`): the same game, but the
+      Settler of the same Maya team founded a colony (turn 110), and Rome another (turn 119) (225048-w2).
   - Not known: the flag's other readers (the plot check for building, a revolt-related function, a victory rule), the
     Exploration legacy score of such a town (0 at the load and after one turn), and Tonga's Tehina.
-  Not built: the AI would not use it, so it would be an advantage for human players only.
+  Not built. To give the AI the same chance, the option would also need the Exploration AI rows above in the Antiquity
+  world (a world-wide AI change; even then the AI colonizes late and rarely).
 
 - **Cheap re-research for U-CIVTREE.** One modifier per Antiquity civ tree, with a large research
   speed-up (`EFFECT_PLAYER_ADJUST_PROGRESSION_TREE_EFFICIENCY`) for civs past the Exploration

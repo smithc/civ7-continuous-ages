@@ -126,7 +126,11 @@ Exploration).
 observed player.
 
 Other `iterate.py` options: `--set KEY=VALUE` sets a test parameter of the suite's first test (seeds,
-civs); `--expect-transitions N` fails a run with fewer world transitions. A crash before turn 5 of the first
+civs, `MapScript={base-standard}maps/fractal.js`); `--expect-transitions N` fails a run with fewer world transitions.
+`iterate.py` and `live.py` put a value with braces, commas or spaces in escaped quotes in the suite
+(`gamepool.suite_value`), and the suite must still be valid JSON (or the run stops). A live scenario with
+`MapScript` fails when the game's map is another one. Before 3 Dec 2026 an unquoted map was ignored without an error,
+and a value in plain quotes broke the suite (the game started at its main menu). A crash before turn 5 of the first
 age (a known crash in the game's audio engine at start) is retried once, and the report says so.
 
 ### What a run checks

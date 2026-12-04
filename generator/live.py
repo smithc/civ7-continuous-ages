@@ -194,18 +194,41 @@ def game_pids() -> list[int]:
     return [int(m.group(1)) for m in re.finditer(r'"Civ7_Win64_DX12_FinalRelease\.exe","(\d+)"', out)]
 
 
+raw_value, suite_value = gamepool.raw_value, gamepool.suite_value  # quoting rules for --set values (gamepool.py)
+
+
 def write_suite(suite: str, sets: list[str]) -> Path:
     """The suite with parameter overrides (Key=Value) in its first test, as UTF-8 without a BOM."""
     text = (HERE / "autoplay" / suite).read_text(encoding="utf-8")
     for kv in sets:
         key, value = kv.split("=", 1)
-        if re.search(rf"\b{re.escape(key)}=[^,}}]*", text):
-            text = re.sub(rf"\b{re.escape(key)}=[^,}}]*", f"{key}={value}", text, count=1)
+        pair = f"{key}={suite_value(value)}"
+        # A quoted value in the suite runs to its closing quote; an unquoted one to the next ',' or '}'.
+        old = rf'\b{re.escape(key)}=(?:\\"[^"]*\\"|[^,}}]*)'
+        if re.search(old, text):
+            text = re.sub(old, lambda m: pair, text, count=1)
         else:
-            text = re.sub(r"(Test=\w+)", rf"\1, {key}={value}", text, count=1)
+            text = re.sub(r"(Test=\w+)", lambda m: f"{m.group(1)}, {pair}", text, count=1)
+    try:
+        json.loads(text)
+    except ValueError as e:
+        raise SystemExit(f"live.py: the suite {suite} with --set {' '.join(sets)} is not valid JSON ({e}); the game would "
+                         "start without the automation test")
     path = Path(tempfile.gettempdir()) / suite
     path.write_bytes(text.encode("utf-8"))
     return path
+
+
+def map_not_applied(sets: list[str]) -> str | None:
+    """With --set MapScript=..., the map script that the running game uses must be that one (an unquoted value was
+    ignored without an error). The error text, or None."""
+    want = next((raw_value(kv.split("=", 1)[1]) for kv in sets if kv.split("=", 1)[0] == "MapScript"), None)
+    if not want:
+        return None
+    got = evaluate("Configuration.getMap()?.script ?? null").get("value")
+    if got != want and not (isinstance(got, str) and got.endswith(want.split("}")[-1])):
+        return f"MapScript was not applied: asked for {want}, the game has {got}"
+    return None
 
 
 MANUAL_DEFAULTS = {"StartAge": "AGE_ANTIQUITY", "MapSeed": "4242", "GameSeed": "4242", "Player0Civ": "CIVILIZATION_EGYPT",
@@ -533,6 +556,8 @@ def scenario(file: Path, suite: str, sets: list[str], timeout: float, is_manual:
         elif not wait(600):
             result = {"ok": False, "error": mod_turned_off(begun)
                       or "the game was not ready in 10 minutes, or it crashed before (see the live.py output)"}
+        elif (bad_map := None if is_manual else map_not_applied(sets)):
+            result = {"ok": False, "error": bad_map}
         else:
             result, _ = run_phases(file, timeout)
     except (OSError, ConnectionError, ValueError) as e:

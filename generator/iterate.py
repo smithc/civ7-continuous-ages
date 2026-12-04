@@ -2060,7 +2060,9 @@ def main() -> int:
         start = datetime.now()
         res = run(["powershell", "-ExecutionPolicy", "Bypass", "-File", str(HERE / "run_autoplay.ps1"),
                    "-Turns", str(args.turns), "-TimeoutMinutes", str(args.timeout), "-ObserveAs", args.observe, "-Suite", args.suite]
-                  + (["-Set", ";".join(args.set)] if args.set else []))
+                  # Values with braces or spaces (MapScript) go in escaped quotes, as live.py writes them (gamepool.suite_value).
+                  + (["-Set", ";".join(f"{k}={gamepool.suite_value(v)}" for k, v in (kv.split("=", 1) for kv in args.set))]
+                     if args.set else []))
         autoplay_out = res.stdout + res.stderr
         snaps = [l for l in (LOGS / "UI.log").read_text(encoding="utf-8", errors="replace").splitlines()
                  if "[CA-CHECK][SNAPSHOT]" in l] if (LOGS / "UI.log").exists() else []

@@ -97,7 +97,28 @@ WORKER_USER_OPTIONS = (("AddMinimapSnapshotToSaves", 0), ("LookAtPlayerTurnComba
 # process of the job at this class and ignores the game's own changes. keep_priority() here is the check-based fallback.
 WORKER_PRIORITY = "Normal"
 UI_PORT = 9444  # AppOptions UIDebugger: the first game that starts gets the port; the others run without it
-SHELL_FOLDERS = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+
+
+# -- suite parameters (--set KEY=VALUE of live.py and iterate.py) ---------------------------------------------------
+def raw_value(value: str) -> str:
+    """A --set value without the quotes that a caller may have put around it (plain or escaped)."""
+    for q in ('\\"', '"'):
+        if len(value) >= 2 * len(q) and value.startswith(q) and value.endswith(q):
+            return value[len(q):-len(q)]
+    return value
+
+
+def suite_value(value: str) -> str:
+    """A --set value as the suite's test string needs it. A value with braces, commas, brackets, '=', quotes or spaces
+    (MapScript={base-standard}maps/pangaea-plus.js) must be in quotes, and in the suite's JSON text those quotes are
+    escaped (\\"...\\"), as ContinuousAgesEarth.json writes MapScript. 3 Dec 2026: unquoted, the game ignored the map
+    without an error (15 runs on the default map); with plain quotes the suite was not valid JSON, and the game started
+    without the automation test (main menu and intro videos)."""
+    raw = raw_value(value)
+    return f'\\"{raw}\\"' if re.search(r'[{}(),="\s]', raw) else raw
+
+
+SHELL_FOLDERS =r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
 DOCUMENTS_VALUES = ("Personal", "{F42EE2D3-909F-4907-8871-4C22FC0BF756}")
 FOLDERID_DOCUMENTS = "FDD39AD0-238F-46AF-ADB4-6C85480369C7"
 SETUP_HINT = ("Parallel games need their own Saves folders. Run 'python gamepool.py check' and "

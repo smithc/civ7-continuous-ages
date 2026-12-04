@@ -1994,7 +1994,18 @@ PROBES = {
     # team with a Settler, and the city strategy for coastal Distant Lands settlements) in the Antiquity world. Does the AI
     # of a civ past its Breakthrough then cross and settle there in Antiquity (2026-12-03)?
     "distant_open_ai": [],
+    # distant_open_ai plus the Exploration AI's settlement score "Foreign Hemisphere" +200 (ai-exploration.xml, "Default
+    # Exploration Settlement Plot Evaluations"). With distant_open_ai the operation ran but no AI civ settled there in
+    # Antiquity; in the Exploration world 5 of 6 did (2026-12-03). Is this score the difference?
+    "distant_open_ai_settle": [],
 }
+DISTANT_AI_SETTLE_ROWS = [
+    "INSERT OR IGNORE INTO AiListTypes (ListType) VALUES ('Default Exploration Settlement Plot Evaluations');",
+    "INSERT OR IGNORE INTO AiLists (LeaderType, ListType, System) "
+    "VALUES ('TRAIT_LEADER_MAJOR_CIV', 'Default Exploration Settlement Plot Evaluations', 'SettlementPlotEvaluations');",
+    "INSERT OR IGNORE INTO AiFavoredItems (Favored, Item, ListType, Value, TooltipString) VALUES (0, 'Foreign Hemisphere', "
+    "'Default Exploration Settlement Plot Evaluations', 200, 'LOC_SETTLEMENT_RECOMMENDATION_FOREIGN_HEMISPHERE');",
+]
 # The rows of the Exploration AI's "Distant Lands" operation that the Antiquity world lacks (from the simulated databases
 # of game 1.5.1.41, 2026-12-03; probe distant_open_ai).
 DISTANT_AI_ROWS = [
@@ -2029,12 +2040,13 @@ def probe_modifiers(name: str) -> tuple[list[ET.Element], list[str], list[str]]:
         return [m], ["INSERT INTO GameModifiers (ModifierId) VALUES ('CA_PROBE_GAME_UNLOCK');"], [{"id": "CA_PROBE_GAME_UNLOCK"}]
     if name == "ocean_unprotected":
         return [], ["DELETE FROM ProgressionTreeNodeUnlocks WHERE TargetKind = 'KIND_MODIFIER' AND TargetType = 'MOD_TECH_EX_NO_OCEAN_DAMAGE';"], []
-    if name in ("distant_open", "distant_open_ai"):
+    if name in ("distant_open", "distant_open_ai", "distant_open_ai_settle"):
         sql = ["UPDATE Ages SET NoVictoriesSecondaryHemisphere = 0 WHERE AgeType = 'AGE_ANTIQUITY';"]
-        if name == "distant_open_ai":
+        if name != "distant_open":
             # Only where the operation is missing (the Antiquity world): some of these tables have no unique key. The
             # operation's own row goes last, so the condition holds for every row before it.
-            rows = sorted(DISTANT_AI_ROWS, key=lambda r: "INTO AiOperationDefs" in r)
+            extra = DISTANT_AI_SETTLE_ROWS if name == "distant_open_ai_settle" else []
+            rows = sorted(DISTANT_AI_ROWS + extra, key=lambda r: "INTO AiOperationDefs" in r)
             sql += [r.replace("INSERT OR IGNORE INTO", "INSERT INTO").replace(" VALUES (", " SELECT ")[:-2]
                     + " WHERE NOT EXISTS (SELECT 1 FROM AiOperationDefs WHERE OperationName = 'Distant Lands');" for r in rows]
         return [], sql, []
