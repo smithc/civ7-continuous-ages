@@ -382,7 +382,10 @@ Antiquity turns 100 and 135, Exploration turns 60 and 135, Modern turn 60), each
 
 - **Early Distant Lands (a setup option, off by default).** The option would set `Ages.NoVictoriesSecondaryHemisphere`
   to false in the Antiquity world (the probe build `--probe distant_open` does this; see U-DISTANT-LANDING). Then a
-  civ that can cross the ocean could land, settle and trade in the Distant Lands before the Exploration world. Limits:
+  civ that can cross the ocean could land and settle in the Distant Lands before the Exploration world (a town founded
+  there stayed the civ's, on its plot, through the Exploration transition: 20261203-205820-w1). Landing alone does not
+  give trade: a Merchant that stood in a distant capital was refused for range (20261203-205612-w1), as in the
+  Exploration world at the start of a game (205429-w1: "Out of range"). Trade needs a town or a port in range. Limits:
   it is a world value, so it also changes Tonga's Tehina and the meeting block for all civs. The same flag is read by
   the plot check for settling and building and by a revolt-related function; its effect on the Antiquity victory
   rules is not known. Cities in the Distant Lands before the Exploration transition, which sets up the Distant Lands,
