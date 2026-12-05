@@ -69,17 +69,16 @@ RECOMMENDED SETTINGS
 - AI civ selection at age transition: Mirroring (default), or Current Civilization Persistence.
 
 NEW IN 0.8.0
-- The Distant Lands in the Antiquity age: your ships reach them from your Exploration Breakthrough, and you meet the civilizations there. Your land units can land and settle there once they can cross deep ocean (Shipbuilding mastered, or the Modern Breakthrough). Up to 0.7.0, units crossed the ocean but could not go ashore (a player report).
-- Trade with the civilizations there follows the normal trade network, as in the Exploration age: it starts at your capital and needs settlements within trade range, so a lone settlement far from home does not trade.
-- AI civilizations use the Exploration age's own rules for the Distant Lands, also in the Antiquity age. In the tests they settled there in the Antiquity age only in games with fast research; in normal games they settle there from the Exploration age, as before.
-- Treasure fleets, the Exploration legacy paths and victories still start with the Exploration age. A settlement founded in the Distant Lands earlier is kept at the age transition.
+- The Distant Lands in the Antiquity age: your ships reach them from your Exploration Breakthrough, and you meet the civilizations there. Your land units can land and settle there once they can cross deep ocean (Shipbuilding mastered, or the Modern Breakthrough). Up to 0.7.0, units crossed the ocean but could not go ashore.
+- AI civilizations use the Exploration age's own rules for the Distant Lands, also in the Antiquity age. In the tests they settled there in the Antiquity age only in games with fast research; so they'll seek to expand across the oceans given enough time and research.
+- Treasure fleets, the Exploration legacy paths and victories still start with the world's Exploration age. All settlements founded in the Distant Lands earlier are kept at the age transition.
 - Tonga's Tehina can go ashore in the Distant Lands too, as it crosses deep ocean before any Breakthrough.
 - Games saved with 0.7.0 continue with 0.8.0. The change comes when the game loads.
 - Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.7.0).
 - Known problem, also in earlier versions: when your civilization changes at an age transition, a unique unit of the old civilization that is packed in a commander (for example a Medjay) is lost. Unpack such units before the transition.
 
 STATUS
-Playable, in testing. Full AI games play through all three ages at all four game speeds in automated tests. Human play through an age transition has had less testing. Please report problems.
+Playable, in testing. Full AI games play through all three ages at all four game speeds in automated tests. Human play through has had less testing. Please report problems.
 
 COMPATIBILITY
 - Version {mod_version}, built for Civilization VII {game_version}, with the base game and DLC civilizations.
