@@ -355,7 +355,10 @@ the repo:
   worker, `run_autoplay.ps1` puts the game into a Windows job object with a priority-class limit (Normal):
   Windows keeps the class and ignores the game's changes. The limit needs the "increase scheduling
   priority" privilege (an elevated shell has it); without it, the runner sets Normal every 5 s, which holds
-  only part of the time.
+  only part of the time. The job also ends the game when its runner ends in any way (kill on job close, since
+  2026-12-04), and an error in the runner closes its worker's game first: a worker game no longer runs on
+  without its runner (set 20261204-002510, worker 6). The `saves` item removes a worktree that an earlier,
+  stopped set left at the same tag.
 - **Hangs.** In the study, 3 of about 50 games at minimum quality stopped in the base game's turn-start
   autosave, all three in worker 2 (0 of 43 games at High that day, at about 84% CPU). After the priority
   was held, none in the next 18 games, then one in the 18 autoplay games of the 6-worker release set, in

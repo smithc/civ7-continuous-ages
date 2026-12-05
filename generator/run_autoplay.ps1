@@ -115,11 +115,14 @@ public static class CivJob {
     [StructLayout(LayoutKind.Sequential)] struct BASIC { public long PerProcessUserTimeLimit; public long PerJobUserTimeLimit;
         public uint LimitFlags; public UIntPtr MinimumWorkingSetSize; public UIntPtr MaximumWorkingSetSize;
         public uint ActiveProcessLimit; public UIntPtr Affinity; public uint PriorityClass; public uint SchedulingClass; }
+    [StructLayout(LayoutKind.Sequential)] struct IO { public ulong R, W, O, RB, WB, OB; }
+    [StructLayout(LayoutKind.Sequential)] struct EXTENDED { public BASIC Basic; public IO Io; public UIntPtr ProcessMemoryLimit;
+        public UIntPtr JobMemoryLimit; public UIntPtr PeakProcessMemoryUsed; public UIntPtr PeakJobMemoryUsed; }
     [StructLayout(LayoutKind.Sequential)] struct LUID { public uint Low; public int High; }
     [StructLayout(LayoutKind.Sequential)] struct TOKEN_PRIVILEGES { public uint Count; public LUID Luid; public uint Attributes; }
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr a, string name);
-    [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int cls, ref BASIC info, int len);
-    [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateJobObject(IntPtr a, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool SetInformationJobObject(IntPtr job, int cls, ref EXTENDED info, int len);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)] static extern bool LookupPrivilegeValue(string sys, string name, out LUID luid);
@@ -132,10 +135,13 @@ public static class CivJob {
         }
         IntPtr job = CreateJobObject(IntPtr.Zero, null);
         if (job == IntPtr.Zero) return "CreateJobObject error " + Marshal.GetLastWin32Error();
-        BASIC b = new BASIC(); b.LimitFlags = 0x20; b.PriorityClass = priorityClass;  // JOB_OBJECT_LIMIT_PRIORITY_CLASS
-        if (!SetInformationJobObject(job, 2, ref b, Marshal.SizeOf(typeof(BASIC)))) return "SetInformationJobObject error " + Marshal.GetLastWin32Error();
+        // JOB_OBJECT_LIMIT_PRIORITY_CLASS | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: the game also ends when this runner ends
+        // in any way, so no worker game runs on without its runner (set 20261204-002510: worker 6). The kill flag is an
+        // extended limit: it needs the extended structure (class 9); with the basic one (class 2) the call failed.
+        EXTENDED x = new EXTENDED(); x.Basic.LimitFlags = 0x20 | 0x2000; x.Basic.PriorityClass = priorityClass;
+        if (!SetInformationJobObject(job, 9, ref x, Marshal.SizeOf(typeof(EXTENDED)))) return "SetInformationJobObject error " + Marshal.GetLastWin32Error();
         if (!AssignProcessToJobObject(job, process)) return "AssignProcessToJobObject error " + Marshal.GetLastWin32Error();
-        return "";  // the job handle stays open while this runner waits; the game keeps the job after that too
+        return "";  // the job handle stays open while this runner runs; Windows closes it (and the game) when the runner ends
     }
 }
 '@
@@ -154,6 +160,17 @@ public static class CivJob {
 }
 if (-not $proc) { Write-Host 'FAIL: the game did not start within 3 minutes.'; exit 2 }
 Write-Host "Game process: $($proc.Id)"
+# An error that stops the runner ($ErrorActionPreference Stop) closes this worker's game first, so that the worker is
+# free (set 20261204-002510: item default3003's runner stopped on an error, and its game ran on in worker 6). A
+# trap covers the whole script. Without a worker the game stays, as at a timeout.
+trap {
+    Write-Host "RUNNER ERROR at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+    if ($worker -gt 0 -and $proc -and -not $proc.HasExited) {
+        Write-Host "Closing the game of worker $worker (process $($proc.Id))."
+        try { $proc | Stop-Process -Force -ErrorAction SilentlyContinue } catch { }
+    }
+    exit 2
+}
 # Wait for the game to exit.
 $hung = $false
 $watched = @((Join-Path $logs 'UI.log'), (Join-Path $logs 'RandCalls.csv'))

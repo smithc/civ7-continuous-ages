@@ -411,6 +411,21 @@ class Runner:
 
 
 # -- saves:play (runs as its own process in a worker: "regression.py _play --prev TAG --worker K") ----------
+def stale_own_worktree(wt: Path, prev: str) -> bool:
+    """A worktree that saves:play made and did not remove: registered in this repo, at the folder name it uses, with a
+    detached HEAD at prev's commit. Its only changes can be oldversion.patch_worktree's, so it is safe to remove."""
+    def git(*a: str, cwd: Path = REPO) -> str:
+        r = subprocess.run(["git", "-C", str(cwd), *a], capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else ""
+    listed = git("worktree", "list", "--porcelain")
+    paths = {Path(l[len("worktree "):]).resolve() for l in listed.splitlines() if l.startswith("worktree ")}
+    if wt.resolve() not in paths or wt.name != f"{REPO.name}-{prev}":
+        return False
+    head, want = git("rev-parse", "HEAD", cwd=wt), git("rev-parse", f"{prev}^{{commit}}")
+    detached = git("symbolic-ref", "-q", "HEAD", cwd=wt) == ""
+    return bool(head) and head == want and detached
+
+
 def play_previous(prev: str, worker: int) -> int:
     """Plays the previous release in worker K and keeps 5 of its autosaves. The previous release's own build_mod.py
     (from a git worktree) builds and installs the old mod into the worker (its MODS_DIR follows LOCALAPPDATA), and the
@@ -425,6 +440,12 @@ def play_previous(prev: str, worker: int) -> int:
     kept = {w: real / f"CA_{code}_{w}.Civ7Save" for w in SAVE_POINTS}
     wt = REPO.parent / f"{REPO.name}-{prev}"
     print(f"play {prev} in the worktree {wt} as worker {worker}; keep autosaves {', '.join(SAVE_POINTS)} as {code}")
+    if wt.exists() and stale_own_worktree(wt, prev):
+        # A set stopped during saves:play leaves its worktree: the finally block below does not run when the process
+        # is killed, and the next set's saves item then could not run (set 20261204-011456).
+        r = subprocess.run(["git", "-C", str(REPO), "worktree", "remove", "--force", str(wt)], capture_output=True, text=True)
+        print(f"removed the worktree {wt} that an earlier set left (detached at {prev})"
+              + (f"; git: {r.stderr.strip()[:200]}" if r.returncode else ""), flush=True)
     if wt.exists():
         print(f"COULD NOT RUN: {wt} exists (an earlier worktree; remove it with git worktree remove)")
         return 2
