@@ -2129,6 +2129,67 @@ def validate(game, world):
     return sim
 
 
+def dlc_sets(game: Path) -> list[tuple[str, list[Path]]]:
+    """The DLC sets of check_dlc_sets, as modinfo paths: no DLC, all DLC, and each DLC module alone with the DLC it
+    depends on. No DLC finds every mod row that needs a DLC's rows (they are all absent); all DLC and each DLC alone
+    find rows that clash with a DLC's rows. Not every combination (2^41): a failure that needs one exact mix of DLC
+    is not seen."""
+    paths = sorted((game / "DLC").glob("*/modules/*.modinfo"))
+    dlc = {p: c.parse_modinfo(p) for p in paths}
+    by_id = {m.id: m for m in dlc.values()}
+    out = [("no DLC", []), ("all DLC", paths)]
+    for p, m in dlc.items():
+        want, todo = set(), [m.id]
+        while todo:
+            x = todo.pop()
+            if x not in want and x in by_id:
+                want.add(x)
+                todo += by_id[x].dependencies
+        out.append((f"only {m.id}", [q for q in paths if dlc[q].id in want]))
+    return out
+
+
+def _dlc_set_problems(task: tuple) -> list[str]:
+    """One DLC set of check_dlc_sets (top level, so that a worker process can run it)."""
+    game, world, modinfo, label, dlc_paths = task
+    base = c.load_base_modules(game, include_dlc=False)
+    mods = base + c.order_by_dependencies([c.parse_modinfo(p) for p in dlc_paths], {m.id for m in base})
+    config = {f"Game/{CATCHUP_KEY}": "CA_CATCHUP_100"}
+
+    def load(ms):
+        sim = c.Simulator(game)
+        for path in c.database_items(c.applicable_groups(ms, world, config)):
+            sim.apply_file(path)
+        issues = {(i.table, i.kind, i.detail, tuple(sorted((i.values or {}).items()))) for i in sim.issues}
+        return issues, fk_set(sim)
+
+    i0, f0 = load(mods)
+    i1, f1 = load(mods + [c.parse_modinfo(modinfo)])
+    return ([f"{label}: {t} {k}: {d} {dict(v)}" for t, k, d, v in sorted(i1 - i0)]
+            + [f"{label}: {t} -> {p}: {dict(v)}" for t, p, v in sorted(f1 - f0)])
+
+
+def check_dlc_sets(game: Path, worlds: list[str], sets: list[tuple[str, list[Path]]]) -> dict[str, tuple[int, list[str]]]:
+    """Load issues and foreign-key violations that the mod adds to the database of each world for each DLC set (a
+    player who owns only some DLC). The game loads only the DLC that the account owns; a broken mod row then fails
+    the database validation and the game crashes at a load (2026-11-07). The validation above loads all DLC only.
+    Returns per world the number of mod files that load with no DLC (a control: 0 means the check saw no mod) and
+    the problems. Requirement rows are not modelled: check_xrefs covers them. The sets run in parallel processes
+    (about 37 s per world in one process)."""
+    from concurrent.futures import ProcessPoolExecutor
+    modinfo = OUT / f"{MOD_ID}.modinfo"
+    tasks = [(game, w, modinfo, label, paths) for w in worlds for label, paths in sets]
+    with ProcessPoolExecutor(max_workers=max(1, min(len(tasks), (os.cpu_count() or 2) - 1, 16))) as pool:
+        results = list(pool.map(_dlc_set_problems, tasks))
+    base, mod = c.load_base_modules(game, include_dlc=False), c.parse_modinfo(modinfo)
+    config = {f"Game/{CATCHUP_KEY}": "CA_CATCHUP_100"}
+    out = {}
+    for w in worlds:
+        control = len(c.database_items([(m, g) for m, g in c.applicable_groups(base + [mod], w, config) if m is mod]))
+        out[w] = (control, [p for t, r in zip(tasks, results) if t[1] == w for p in r])
+    return out
+
+
 def prune_dangling(b: WorldBuild, violations) -> int:
     removed = 0
     for item in b.items:
@@ -2339,6 +2400,7 @@ def main() -> None:
 
     # Validate each world age: base modules + DLC + the mod, in load order.
     summary = []
+    sets = dlc_sets(game)
     for b in builds:
         baseline_fk = fk_set(c.simulate(game, b.world, include_dlc=True))
         check = validate(game, b.world)
@@ -2358,12 +2420,22 @@ def main() -> None:
                     "fk_samples": [f"{t} -> {p}: {dict(v)}" for t, p, v in new_fk[:10]]}
         summary.append(f"  world {b.w}: files {len(b.items)}, text {len(b.text_items)}; validation: {len(check.issues)} load issues, "
                        f"{len(new_fk)} new foreign-key violations; joined trees {trees}; unclassified tables: {unclassified or 'none'}")
+    # A player who owns only some DLC: after the loop, so that the check sees the mod files as pruned above.
+    dlc_results = check_dlc_sets(game, [b.world for b in builds], sets)
+    for b in builds:
+        dlc_control, dlc_problems = dlc_results[b.world]
+        if not dlc_control:
+            dlc_problems.insert(0, "control: no mod file loaded with no DLC (the check saw no mod)")
+        b.result.update({"dlc_sets": len(sets), "dlc_control": dlc_control, "dlc_problems": dlc_problems})
+        summary.append(f"  world {b.w}: DLC sets (no DLC, all DLC, each DLC alone): {len(dlc_problems)} problems in "
+                       f"{len(sets)} sets; {dlc_control} mod files load with no DLC")
+        summary += [f"    DLC set problem: {p}" for p in dlc_problems[:10]]
     write_report(builds)
     print(f"Built {OUT}")
     print("\n".join(summary))
     print("catch-up nodes per world: " + "; ".join(f"{b.w} {b.catchup_nodes}" for b in builds if b.catchup_nodes))
     if args.package:
-        bad = [b.w for b in builds if b.result["issues"] or b.result["new_fk"]]
+        bad = [b.w for b in builds if b.result["issues"] or b.result["new_fk"] or b.result["dlc_problems"]]
         if bad:
             raise SystemExit(f"Not packaged: validation issues in world {', '.join(bad)} (see {BUILD_REPORT})")
         print(f"Packaged {package(game)}")
@@ -2548,6 +2620,9 @@ def write_report(builds) -> None:
         out += [f"## World age {NAME[b.world]}", "",
                 f"- Content files from other ages: {len(b.items)}; text files: {len(b.text_items)}",
                 f"- Validation: {r['issues']} load issues, {r['new_fk']} new foreign-key violations",
+                f"- DLC sets (no DLC, all DLC, each DLC alone): {len(r['dlc_problems'])} problems in {r['dlc_sets']} sets; "
+                f"{r['dlc_control']} mod files load with no DLC",
+                *[f"  - {p}" for p in r["dlc_problems"][:20]],
                 f"- Joined trees: {r['trees']}",
                 f"- Unclassified tables (not loaded; review): {', '.join(r['unclassified']) or 'none'}"]
         for system in ("tech", "civic"):

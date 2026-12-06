@@ -69,6 +69,13 @@ generator:
    requirement added.
 5. Validates each world's database: it loads the base game, the DLC and the mod in load order and
    reports load errors and new foreign-key violations.
+6. Checks the DLC sets of players who own only some DLC (`check_dlc_sets`): no DLC, all DLC, and each
+   DLC alone with the DLC it depends on (43 sets on game 1.5.1.41). For each set it loads the world's
+   database with and without the mod and reports the load errors and foreign-key violations that the
+   mod adds. The game loads only the DLC that the account owns, and a broken mod row stops the game at
+   a load. Not every combination is checked: an error that needs one exact mix of DLC is not seen.
+   Requirement rows are not in the offline database; `check_xrefs` covers them. `--package` refuses a
+   build with a problem.
 
 The mod's transition script (`scripts/age-transition-post-load.js`) is the game's own script with the
 reset steps removed. Each edit must match the installed script exactly, so a game patch that changes

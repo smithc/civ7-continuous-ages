@@ -27,7 +27,9 @@ add the new game version to the table when the build has not changed).
 
 The build also includes the DLC installed on the build machine. Players without some of that DLC
 should still be able to load the mod (the rules that name DLC items change nothing when the DLC is
-absent), though full in-game coverage without DLC is unconfirmed. The [0.5.1 record](releases/0.5.1.md) documents an offline load of all three worlds without DLC and zero issues. The original first-release checklist called for a game without DLC.
+absent), though full in-game coverage without DLC is unconfirmed. Each build loads the mod offline
+with no DLC, all DLC and each DLC alone, and `--package` refuses a build with a problem
+([Development](development.md#how-the-mod-is-built), step 6). No game without DLC has been played.
 
 ## Release steps
 
