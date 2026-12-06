@@ -1,6 +1,20 @@
 # Game settings and the mod
 
+[Documentation home](../README.md#documentation)
+
 This page lists the game setup options that change how the mod plays, and what was tested.
+
+## Summary
+
+| Setting | Recommended | Tested |
+| --- | --- | --- |
+| Age Transition Impact | Continuity | Continuity and Regroup |
+| AI Civ selection, Age Transition | Mirroring (default) or Persistence | Mirroring, Persistence |
+| Catch-up Research | Off (on to help civs behind the world) | +50% and +100% (AI games, Exploration transition) |
+| Game speed | Any | Quick, Standard, Epic, Marathon |
+| Map | Any; Continents and Earth tested | Continents (standard, huge), Earth (huge) |
+| Start age | Antiquity | Antiquity |
+| Players | Single player | Single player, including AI autoplay and [recorded hand tests](releases.md) |
 
 ## Contents
 
@@ -92,7 +106,7 @@ Epic (210) and Marathon (420). The Breakthrough costs scale with game speed like
 
 Tested: Continents on a standard map (two seeds), a Huge map with 13 civs, and the Earth map (Huge, 10
 civs). On the Earth map the mod uses the generic resource step at a transition, because the Earth
-map's own step removed rural districts. Other map scripts were not tested.
+map's own step removed rural districts. Whole-game coverage here is for Continents and Earth. Other map types received targeted hemisphere checks for rule 6d. [Map evidence](reference/engine-limits.md#u-distant-world).
 
 ## Start age and civ selection at game start
 
@@ -110,15 +124,3 @@ map's own step removed rural districts. Other map scripts were not tested.
   separately.
 - **Single age game:** not tested; the mod is meant for full games.
 - **Multiplayer:** not tested.
-
-## Summary
-
-| Setting | Recommended | Tested |
-| --- | --- | --- |
-| Age Transition Impact | Continuity | Continuity and Regroup |
-| AI Civ selection, Age Transition | Mirroring (default) or Persistence | Mirroring, Persistence |
-| Catch-up Research | Off (on to help civs behind the world) | +50% and +100% (AI games, Exploration transition) |
-| Game speed | Any | Quick, Standard, Epic, Marathon |
-| Map | Any; Continents and Earth tested | Continents (standard, huge), Earth (huge) |
-| Start age | Antiquity | Antiquity |
-| Players | Single player | Single player (AI autoplay); human play only briefly |

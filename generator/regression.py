@@ -32,7 +32,7 @@ each one with the current build for 20 turns. Saves kept by an earlier set are u
 the old version again).
 
 Rules: never while the user plays (the set refuses to start while a game runs that no worker started). Run it
-in the background (Claude Code: run_in_background) or in a terminal for a night run. Stop it only with
+in the background or in a terminal for a night run. Stop it only with
 "regression.py stop --yes": stopping the Python process alone leaves its items and games running.
 """
 from __future__ import annotations
@@ -316,7 +316,7 @@ class Runner:
             j.result = "PASS" if verdict == "PASS" and code == 0 else "FAIL"
             j.path = path
             if j.result == "FAIL" and not j.retried and self.hang(j):
-                # The rare base-game hang in the turn-start autosave (docs/known-limits.md): run the item once more.
+                # The rare base-game hang in the turn-start autosave (docs/reference/tools.md): run the item once more.
                 j.result = "RETRY"
                 self.write(f"-- {now()} [{j.key}] RETRY after HANG FAIL: {path} ({minutes:.0f} min); the item runs once more")
                 return

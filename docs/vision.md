@@ -1,5 +1,7 @@
 # Vision and design goals
 
+[Documentation home](../README.md#documentation)
+
 Continuous Ages turns a Civilization VII game into one continuous game. Each civilization has its own
 age. The world still goes through the base game's age transitions, but nothing resets.
 

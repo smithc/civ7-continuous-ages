@@ -82,7 +82,7 @@ WORKER_GRAPHICS = (
 # alone 0.95 -> 0.90 s/turn; 6 games 3.8 -> 4.0 turns per second in all. Byte-identical CSV logs.
 WORKER_APP_OPTIONS = (("TickIntervalInHZ", 0),)
 # Saves without the minimap picture: the game draws it on the GPU for every save, and the rare base-game hang happens
-# inside the turn-start autosave (docs/known-limits.md). Not proven to help; it does not change the game state.
+# inside the turn-start autosave (docs/reference/tools.md, Hangs and crashes). Not proven to help; it does not change the game state.
 # No camera movement to the local player's combats and no historic-moment animation (they matter in a game observed as
 # player 0, such as the human-slot suite; camera only: the same CSV logs). NotificationCameraPan and
 # PlayerCombatCameraPan stay as the user has them: the mod's automation test turns them off in memory, and the suite
@@ -343,7 +343,7 @@ def set_option(path: Path, key: str, value) -> None:
 MOD_RESET_OPTION = "DisableModsOnStartupVersion"
 # What a run says when the game turned its mod off (iterate.py, run_autoplay.ps1, live.py). Runs 20261110-113403-w1
 # and 113404-w2 waited 5 minutes for the hang check and said "HANG FAIL"; prepare() did not enable the mods then
-# (added 2026-11-10, commit 5b93c95). runs.py (civ7-skills) also says "MOD NOT LOADED" for this line.
+# (added 2026-11-10, commit 5b93c95). An external run-analysis script also matches this text: keep it stable.
 MOD_OFF_TEXT = ("the game turned the mod off (after a game update?). A worker run turns its own mods on again at its "
                 "start (gamepool.prepare): run it again. A run without --worker uses your own profile: turn the mod "
                 "on in Add-ons, then run again")

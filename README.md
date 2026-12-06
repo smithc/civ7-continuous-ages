@@ -8,7 +8,7 @@ lead and snowball.
 
 > **Status: playable, in testing.** Full AI games pass through all three ages at all four game speeds
 > in the automated tests. Human play through an age transition has had little testing so far. See
-> [Known limits](docs/known-limits.md).
+> [Known limits](docs/known-limits.md) and the [release records](docs/releases.md).
 
 ## Contents
 
@@ -27,7 +27,8 @@ lead and snowball.
 - **Civics have their own Breakthroughs.** Research the civic Breakthrough of an age with culture to
   open that age's civics, even before your tech Breakthrough.
 - **No reset at an age transition.** Cities stay cities, armies keep all their units, gold is
-  not capped, old resources stay (with their effects), and earned policies stay.
+  not capped, old resources stay (with their effects), and earned policies stay. One known problem:
+  unpack the old civ's unique units before your civ changes (see [Units](docs/mechanics.md#units)).
 - **Content waits for your age.** Later-age techs, units, buildings, unique items and civ abilities
   need that age's Breakthrough tech, and later-age civics need the civic Breakthrough, even after the
   world has moved on.
@@ -40,23 +41,25 @@ lead and snowball.
 
 ## Documentation
 
-| Page | Read it for |
+| I want to | Start here |
 | --- | --- |
-| [Vision and design goals](docs/vision.md) | Why the mod exists, its goals, and the core concepts (civ age, world age, Breakthroughs, content and systems) |
-| [Mechanics](docs/mechanics.md) | Each game mechanic the mod changes: research, the transition, units, buildings, policies, legacy cards, ocean travel, world systems |
-| [Civs and ages](docs/civs-and-ages.md) | The civ choice at a transition (the "half swap", Test of Time), unique content and civ abilities, and what each world age is like for civs ahead or behind |
-| [Settings](docs/settings.md) | How game setup options affect the mod: Age Transition Impact (Continuity or Regroup), AI civ selection, game speed, maps |
-| [Known limits](docs/known-limits.md) | Engine limits, what is not tested, open checks |
-| [Development](docs/development.md) | How the mod is generated, how to build it, and the automated tests |
-| [Testing](docs/testing.md) | Which test proves what, the live (scripted) tests, the coverage of the design goals, and how to keep the tests current |
-| [Releasing](docs/releasing.md) | How to make a release (zip and Steam Workshop), and which game versions each release supports |
+| Play my first game | [Install](#install) and [choose settings](docs/settings.md#summary) |
+| Understand a world transition | [What carries over](docs/mechanics.md#what-is-kept) and [examples of fast, slow and cultural civs](docs/civs-and-ages.md#examples) |
+| Understand why the mod works this way | [Design goals and core concepts](docs/vision.md) |
+| Check a behavior or continue a save | [Known limits and workarounds](docs/known-limits.md) and [updating a saved game](docs/saved-games.md) |
+| Build the mod or investigate a report | [Developer quickstart](docs/development.md), [choose a test](docs/testing.md#test-layers) and [find a rule's proof](docs/reference/coverage.md) |
+| Prepare or verify a release | [Release procedure](docs/releasing.md) and [game versions and results](docs/releases.md) |
 
 ## Install
 
+### From Steam Workshop
+
+[Subscribe to Continuous Ages](https://steamcommunity.com/sharedfiles/filedetails/?id=3827428455). Start the game, enable the mod in Additional Content, and begin in Antiquity. If you already play with the mod, check the [save notes](docs/saved-games.md) for your version.
+
 ### From a release zip
 
-1. Download the zip of the latest release. Check that its game version matches your game (see the
-   [compatibility table](docs/releasing.md#compatibility-table)).
+1. Download the zip from the [latest GitHub release](https://github.com/smithc/civ7-continuous-ages/releases/latest). Check that its game version matches your game (see the
+   [compatibility table](docs/releases.md)).
 2. Unzip the `continuous-ages` folder into
    `%LOCALAPPDATA%\Firaxis Games\Sid Meier's Civilization VII\Mods\`.
 3. Start the game and enable **Continuous Ages** in the Additional Content (Mods) screen.
@@ -64,8 +67,9 @@ lead and snowball.
 
 ### Build from your own game files
 
-The generator builds the mod from your installed game, so it always matches your game version and
-DLC.
+The generator builds the mod from your installed game files and DLC. After a game patch the build
+can stop until the generator is updated. Some DLC content of earlier ages is not copied yet (see
+[U-DLC-EARLIER](docs/reference/investigations.md#u-dlc-earlier)).
 
 1. Install Python 3.10 or later.
 2. Build and install the mod:

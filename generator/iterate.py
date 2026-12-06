@@ -2123,7 +2123,7 @@ def main() -> int:
 
     print(f"2/3 Autoplay {args.turns} turns ...")
     # About 3 of 60 games crashed in the game's audio engine in the first minutes, and a retry always ran clean
-    # (docs/known-limits.md, Open checks). A crash before turn 5 of the first world age is retried once; the report
+    # (docs/reference/tools.md, Hangs and crashes). A crash before turn 5 of the first world age is retried once; the report
     # names the retry, and a second early crash counts.
     retried = None
     for attempt in range(2):

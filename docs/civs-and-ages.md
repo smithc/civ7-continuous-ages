@@ -1,5 +1,7 @@
 # Civs and ages
 
+[Documentation home](../README.md#documentation)
+
 This page explains how civilizations and ages work together in the mod: the civ choice at a world
 transition, civ-specific content, and what each world age looks like for civs ahead of it or behind it.
 
