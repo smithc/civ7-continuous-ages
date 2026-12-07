@@ -128,5 +128,16 @@ six-worker default.
    enables each worker's own mods again and copies the highest version to every worker; when no profile has started
    the new version yet, the first game of a worker can still turn its mods off, and the next run of that worker
    loads them. A run without `--worker` uses your own profile: start the game once and turn the mod on in Add-ons.
-4. Compare the new build with the last release (the files of its zip) and read the changes, then run the three-age
+4. Check the two assumptions that make the DLC sets of `check_dlc_sets` (step 6 of
+   [How the mod is built](#how-the-mod-is-built)) enough. If either fails, a mix of three or more DLC can matter,
+   and the sets must grow.
+   - **Each DLC condition names at most one other DLC.** In every `DLC/*/modules/*.modinfo`, no `<Criteria>` has
+     two or more `ModInUse` or `ModIsEnabled` conditions, and none with such a condition has `any="true"`. On game
+     1.5.1.41: 308 conditions, 119 with one other DLC, none with more.
+   - **No mod row ties together two DLC that are not a linked pair.** Each statement of the built
+     `continuous-ages-rules.sql` and each modifier of `continuous-ages-effects.xml` names content of at most one
+     DLC (or of one linked pair). A statement that filters on a list of several DLC (rule 2f's list of civ trees)
+     is fine when each row that it makes comes from one DLC. On game 1.5.1.41: 570 name one DLC; only rule 2f
+     names several.
+5. Compare the new build with the last release (the files of its zip) and read the changes, then run the three-age
    test and the release set.
