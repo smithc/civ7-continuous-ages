@@ -2130,22 +2130,30 @@ def validate(game, world):
 
 
 def dlc_sets(game: Path) -> list[tuple[str, list[Path]]]:
-    """The DLC sets of check_dlc_sets, as modinfo paths: no DLC, all DLC, and each DLC module alone with the DLC it
-    depends on. No DLC finds every mod row that needs a DLC's rows (they are all absent); all DLC and each DLC alone
-    find rows that clash with a DLC's rows. Not every combination (2^41): a failure that needs one exact mix of DLC
-    is not seen."""
+    """The DLC sets of check_dlc_sets, as modinfo paths: no DLC, all DLC, each DLC module alone with the DLC it
+    depends on, and each pair of DLC that a DLC's ModInUse criterion links (54 on game 1.5.1.41: content that loads
+    only when both DLC are present, for example a leader's unlocks for a civ, or a narrative story). No DLC finds
+    every mod row that needs a DLC's rows (they are all absent); all DLC, each DLC alone and each pair find rows that
+    clash with a DLC's rows, or that need one side of a pair. Not every combination (2^41): a failure that needs
+    another exact mix of DLC is not seen."""
     paths = sorted((game / "DLC").glob("*/modules/*.modinfo"))
     dlc = {p: c.parse_modinfo(p) for p in paths}
     by_id = {m.id: m for m in dlc.values()}
-    out = [("no DLC", []), ("all DLC", paths)]
-    for p, m in dlc.items():
-        want, todo = set(), [m.id]
+
+    def closure(ids):
+        want, todo = set(), list(ids)
         while todo:
             x = todo.pop()
             if x not in want and x in by_id:
                 want.add(x)
                 todo += by_id[x].dependencies
-        out.append((f"only {m.id}", [q for q in paths if dlc[q].id in want]))
+        return [q for q in paths if dlc[q].id in want]
+
+    out = [("no DLC", []), ("all DLC", paths)]
+    out += [(f"only {m.id}", closure([m.id])) for m in dlc.values()]
+    pairs = sorted({tuple(sorted((m.id, text))) for m in dlc.values() for _, conds in m.criteria.values()
+                    for tag, text in conds if tag in ("ModInUse", "ModIsEnabled") and text in by_id and text != m.id})
+    out += [(f"pair {a}+{b}", closure([a, b])) for a, b in pairs]
     return out
 
 
@@ -2427,7 +2435,7 @@ def main() -> None:
         if not dlc_control:
             dlc_problems.insert(0, "control: no mod file loaded with no DLC (the check saw no mod)")
         b.result.update({"dlc_sets": len(sets), "dlc_control": dlc_control, "dlc_problems": dlc_problems})
-        summary.append(f"  world {b.w}: DLC sets (no DLC, all DLC, each DLC alone): {len(dlc_problems)} problems in "
+        summary.append(f"  world {b.w}: DLC sets (no DLC, all DLC, each DLC alone, linked pairs): {len(dlc_problems)} problems in "
                        f"{len(sets)} sets; {dlc_control} mod files load with no DLC")
         summary += [f"    DLC set problem: {p}" for p in dlc_problems[:10]]
     write_report(builds)
@@ -2620,7 +2628,7 @@ def write_report(builds) -> None:
         out += [f"## World age {NAME[b.world]}", "",
                 f"- Content files from other ages: {len(b.items)}; text files: {len(b.text_items)}",
                 f"- Validation: {r['issues']} load issues, {r['new_fk']} new foreign-key violations",
-                f"- DLC sets (no DLC, all DLC, each DLC alone): {len(r['dlc_problems'])} problems in {r['dlc_sets']} sets; "
+                f"- DLC sets (no DLC, all DLC, each DLC alone, linked pairs): {len(r['dlc_problems'])} problems in {r['dlc_sets']} sets; "
                 f"{r['dlc_control']} mod files load with no DLC",
                 *[f"  - {p}" for p in r["dlc_problems"][:20]],
                 f"- Joined trees: {r['trees']}",
