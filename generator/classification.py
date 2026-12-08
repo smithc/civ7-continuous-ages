@@ -23,6 +23,7 @@ CONTENT_TABLES = {
     "Units", "Unit_Stats", "Unit_Costs", "Unit_Advisories", "Unit_RequiredConstructibles", "UnitUpgrades",
     "UnitReplaces", "UnitAbilities", "UnitAbilityModifiers", "UnitClass_Abilities", "Unit_ShadowReplacements",
     "AIUnitPrioritizedActions", "ChargedUnitAbilities", "WMDs",
+    "UnitUpgradeKills", "Unit_BuildConstructibles",  # DLC: Sengoku's Samurai, Nepal's Sherpa
     # Buildings, improvements, wonders, quarters
     "Constructibles", "Buildings", "Improvements", "Wonders", "UniqueQuarters", "UniqueQuarterModifiers",
     "ConstructibleModifiers", "Adjacency_YieldChanges", "Warehouse_YieldChanges", "District_FreeConstructibles",
@@ -34,7 +35,7 @@ CONTENT_TABLES = {
     "Constructible_YieldChanges", "Constructible_PillageRandomEvents", "Routes",
     # Civs of the age (their abilities and unique items)
     "Traits", "TraitModifiers", "StartBiasResources", "NamedRiverCivilizations", "NamedVolcanoCivilizations",
-    "NarrativeDisplay_Civilizations",
+    "NarrativeDisplay_Civilizations", "CivilizationCitizenNames",
     # Governments and celebrations
     "Governments", "GovernmentModifiers", "GovernmentAttributes", "Government_ValidGoldenAges",
     "StartingGovernments", "GoldenAges", "GoldenAgeModifiers", "TraditionModifiers",
@@ -113,6 +114,10 @@ SYSTEM_TABLES = {
     # More AI, diplomacy, presentation
     "AIListTypes", "AILists", "AiUnitEfficiencyBonuses", "IdeologyPriorities", "DiplomacyBonusEnvoyData",
     "AdvisorWarnings", "Movies", "EndGameMovies", "MetaprogressionModifiers",
+    # Found in DLC files of one age: Civilopedia pages, the AI's civ choice at a transition, legacy-civ
+    # unlocks (Syncretism needs its own world age, rule 5j), victory scoring
+    "CivilopediaPageGroupExcludes", "CivilopediaUnitsUniqueUpgrades", "LeaderCivPriorities",
+    "LeaderSyncretismUnlocks", "Unlocks", "VictoryDataUIs", "VictoryScoringArgs", "VictoryScorings",
 }
 
 

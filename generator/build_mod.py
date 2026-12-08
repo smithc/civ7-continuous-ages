@@ -40,7 +40,7 @@ import classification as cls
 from build_test1 import transition_script, write_xml, EXCLUDE_PATTERNS, TEXT_EXCLUDE
 
 MOD_ID = "continuous-ages"
-MOD_VERSION = "0.8.0"  # the release version (docs/releasing.md); the zip name and build-info.json use it
+MOD_VERSION = "0.9.0"  # the release version (docs/releasing.md); the zip name and build-info.json use it
 OLD_MOD_IDS = ["continuous-ages-test1"]
 MOD_NAME = "Continuous Ages"
 # Plain text in the modinfo, not text keys: the Steam Workshop uploader shows the modinfo's Name and
@@ -68,14 +68,17 @@ RECOMMENDED SETTINGS
 - Start age: Antiquity.
 - AI civ selection at age transition: Mirroring (default), or Current Civilization Persistence.
 
-NEW IN 0.8.0
-- The Distant Lands in the Antiquity age: your ships reach them from your Exploration Breakthrough, and you meet the civilizations there. Your land units can land and settle there once they can cross deep ocean (Shipbuilding mastered, or the Modern Breakthrough). Up to 0.7.0, units crossed the ocean but could not go ashore.
-- AI civilizations use the Exploration age's own rules for the Distant Lands, also in the Antiquity age. In the tests they settled there in the Antiquity age only in games with fast research; so they'll seek to expand across the oceans given enough time and research.
-- Treasure fleets, the Exploration legacy paths and victories still start with the world's Exploration age. All settlements founded in the Distant Lands earlier are kept at the age transition.
-- Tonga's Tehina can go ashore in the Distant Lands too, as it crosses deep ocean before any Breakthrough.
-- Games saved with 0.7.0 continue with 0.8.0. The change comes when the game loads.
-- Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.7.0).
-- Known problem, also in earlier versions: when your civilization changes at an age transition, a unique unit of the old civilization that is packed in a commander (for example a Medjay) is lost. Unpack such units before the transition.
+NEW IN 0.9.0
+- Units that the game removes at an age transition come back, for example a unique unit packed in a commander, or a unique commander such as Rome's Legatus. The mod records your units at the age end and makes the missing ones again, with their own type when your civilization can still have them. Single player only.
+- A unique commander that comes back gets its level and experience back. Its promotions are given again on your first turn of the new age; AI players choose theirs again.
+- Fixed: a packed unique unit of your old civilization (for example a Medjay) is no longer lost when your civilization changes. You do not need to unpack such units before the transition.
+- No more extra units at a transition from the unique units of an earlier-age DLC civilization, or (in single player) of a legacy civilization.
+- DLC content of every age is in every age, each part only with its DLC. For example, the Mausoleum at Halicarnassus can be built in the Exploration age, and the Battersea Power Station before the Modern age, after your Modern Breakthrough and Electricity's mastery.
+- Fixed: with the Gauls DLC, a civilization that mastered Iron Working in the Antiquity age lost the tech at the Exploration transition.
+- Fixed: the victory points of a tech or civic count once, in the age of that tech or civic. Up to 0.8.0 each age transition gave them again (for example Literacy's science points three times by the Modern age). A tech or civic that you complete in a later age gives no victory points, as in the base game.
+- Treasure fleets are made only in the Exploration age: the effects of other ages that make them (for example the Inca's Qhapaq Nan) now need the Exploration age. The build of the mod checks this; no test game could show it. The gold of the Pirate Republic's Haven for each Treasure resource counts in every age.
+- Games saved with 0.8.0: the unit record starts at the end of the current age, and the changes to victory points and treasure fleets at the next age transition.
+- Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.8.0).
 
 STATUS
 Playable, in testing. Full AI games play through all three ages at all four game speeds in automated tests. Human play through has had less testing. Please report problems.
@@ -84,7 +87,7 @@ COMPATIBILITY
 - Version {mod_version}, built for Civilization VII {game_version}, with the base game and DLC civilizations.
 - Affects saved games: enable it before you start a new game. You can update the mod during a game from version 0.2.1.
 - Replaces the game's age transition script. Other mods that change that script will conflict.
-- Single player. Multiplayer is not tested.
+- Single player. Multiplayer is not tested; there the units are not recorded at the age end, so some units that the game removes do not come back.
 
 Documentation, source and known limits: https://github.com/smithc/civ7-continuous-ages"""
 # CIV7_REPO_ROOT: a regression set builds from a copy of generator/ (regression.py); the output stays in the repo.
@@ -180,6 +183,49 @@ def other_age_groups(mods, world: str):
     return out
 
 
+DLC_AGE_CRITERIA = {"AgeInUse", "AgeAtOrBefore", "AgeEverInUse", "AgeWasUsed"}
+# DLC files that are not copied to the other worlds (the base copies keep theirs: 0.8.0 saves name their modifier ids).
+# The narrative stories are a system (their tables stay with their age), so their game effects would only be
+# definitions that nothing attaches: 2.57 of the 3.67 MB of DLC copies (measured 2026-12-06, game 1.5.1.41).
+DLC_EXCLUDE_PATTERNS = ["*narrative-stories*gameeffects*.xml"]
+
+
+def dlc_gate(mod, grp) -> tuple[str, ...] | None:
+    """The DLC modules that a copied group needs (None for a base module): its own module and the
+    modules its criteria name (ModInUse, for example Bulgaria's genghis-khan group). The copy loads
+    only when they are in use, so a player without that DLC loads none of it. A DLC's own content of
+    an earlier age (Assyria's Magarru, Bulgaria's Boyars and their UnitReplaces rows) was missing in
+    the later worlds up to version 0.3.0: at a transition the game converted or removed such a unit,
+    and the shadow step made an extra unit (iterations 20261029-204508, 20261031-121009).
+    The age criteria of the DLC group do not matter: the copy's own criteria name the world age. Game 1.5.1
+    has 24 DLC groups with AgeAtOrBefore and any="true" ("persist": an age and the later ones, for
+    example asia-wonders:exploration-age-persist-asia-wonders). Any other criterion, or any="true" with
+    ModInUse (one DLC or another), stops the build: such a group needs a new gate form."""
+    if mod.id in c.BASE_MODULES:
+        return None
+    any_, conds = mod.criteria[grp.criteria]
+    tags = {t for t, _ in conds}
+    if tags - DLC_AGE_CRITERIA - {"ModInUse"} or (any_ and "ModInUse" in tags):
+        raise SystemExit(f"{mod.id}:{grp.id}: criteria {conds} not handled for a copy (game patch or new DLC?)")
+    return tuple(sorted({mod.id} | {v for t, v in conds if t == "ModInUse"}))
+
+
+def dlc_gate_id(gate: tuple[str, ...]) -> str:
+    return "dlc-" + "--".join(gate)
+
+
+def english_text(mod, item: str) -> ET.Element | None:
+    """The root of an English text file of a module, or None. The base game keeps English text in
+    text/en_us; a DLC also in text/*.xml (EnglishText), with the other languages in l10n/."""
+    f = mod.folder / item
+    if not f.exists() or (mod.id not in c.BASE_MODULES and item.startswith("l10n/")):
+        return None
+    if mod.id in c.BASE_MODULES:
+        return ET.parse(f).getroot() if "en_us" in item else None
+    root = ET.parse(f).getroot()
+    return root if any(c.strip_ns(t.tag) == "EnglishText" for t in root) else None
+
+
 class WorldBuild:
     """Everything the mod loads when the world age is `world`."""
 
@@ -197,31 +243,121 @@ class WorldBuild:
         self.text_preferred: dict[str, str] = {}  # rule 2j tooltips: tag -> the age whose text is used
         self.project_groups: dict[str, dict] = {}  # rules 2k and 2l (project_groups), set by main()
         self.religious_units: dict[str, set[str]] = {}  # rule 2m (religious_units), set by main()
+        self.inventory_units: list[str] = []  # the unit inventory's narrative tags (inventory_classes), set by main()
         self.legacy_rewrites: list[tuple] = []  # rule 2l: triumph requirement sets that read the tags
         self.distant_ai_rows: list[str] = []  # rule 6d (distant_ai_rows), set by main() for the Antiquity world
+        # Copies of DLC files, per DLC gate (dlc_gate): each gate has its own action groups.
+        self.dlc_items: dict[tuple[str, ...], list[str]] = {}
+        self.dlc_text_items: dict[tuple[str, ...], list[str]] = {}
+        self.dlc_nodes: dict[tuple[str, ...], set[str]] = {}  # tree nodes that each gate's copies add (catch-up)
+        # The DLC groups that each gate's copies come from: (their own age, module, group); check_dlc_scope.
+        self.dlc_sources: dict[tuple[str, ...], set[tuple[str, str, str]]] = {}
+        # What each gate's copies leave out because the world (or an earlier copy) already has its key: ("row", table,
+        # values), ("effect", Modifier or RequirementSet, id), ("text", "", tag). check_dlc_own_rows checks that the key
+        # is there with the gate's DLC alone; a key that only another DLC has would be lost without it.
+        self.dlc_dropped: dict[tuple[str, ...], list[tuple]] = {}
+        self.mastery_dlc_items: dict[tuple[str, ...], list[str]] = {}  # rule 2n for copied DLC nodes, per gate (main())
+        # Rule 2p: the treasure-fleet units (set by main()), the age of the group being copied, and the copied effects
+        # that got the age requirement: (modifier, effect, age, file).
+        self.treasure_units: set[str] = set()
+        self._copy_age: str | None = None
+        self.world_system: list[tuple[str, str, str, str]] = []
+        self.world_rows: list[dict] = []  # rule 2p's victory point rows (main())
+
+    def all_items(self) -> list[str]:
+        return self.items + [i for items in self.dlc_items.values() for i in items]
+
+    def _skip_item(self, done: dict, mod, grp, item, world_files) -> tuple[bool, tuple[str, ...] | None]:
+        """(skip, gate) for one item of a copied group. A DLC file can be in two groups (Nepal's
+        constructibles-antiquity.xml loads in every age) or also in a group of the world age."""
+        gate = dlc_gate(mod, grp)
+        key = (mod.id, item)
+        if key in world_files:
+            return True, gate
+        if key in done:
+            if done[key] != gate:
+                raise SystemExit(f"{mod.id}/{item}: in groups with different DLC criteria ({done[key]}, {gate})")
+            return True, gate
+        done[key] = gate
+        return False, gate
 
     # -- content ---------------------------------------------------------------
-    def copy_content(self, groups):
+    def copy_content(self, groups, mods):
+        """Copies the database files of `groups` (other_age_groups). main() copies the base game's groups
+        first, then the DLC's, so that the base game's rows win a conflict. mods: all modules (to skip
+        the files that the world loads itself)."""
+        world_files = {(m.id, i) for m, g in c.applicable_groups(mods, self.world)
+                       for tag, paths in g.actions if tag == "UpdateDatabase" for i in paths}
+        done = {}
         for age, mod, grp in groups:
             for tag, paths in grp.actions:
                 if tag != "UpdateDatabase":
                     continue
                 for item in paths:
+                    skip, gate = self._skip_item(done, mod, grp, item, world_files)
+                    if skip:
+                        continue
                     if excluded(mod.id, item):
                         self.log["skipped"].append((f"{mod.id}:{grp.id}", item))
                         continue
+                    if gate is not None and any(fnmatch.fnmatch(item.rsplit("/", 1)[-1], p) for p in DLC_EXCLUDE_PATTERNS):
+                        self.counters["dlc_left_out"]["narrative-story game effects (a system)"] += 1
+                        continue
                     rel_item = f"data/{self.w}/{mod.id}/{item}"
-                    self.copy_file(mod.folder / item, OUT / rel_item)
-                    self.items.append(rel_item)
+                    nodes = self._node_set() if gate is not None else None
+                    self._copy_age = age  # rule 2p: the world age of the copied data
+                    rows = self.copy_file(mod.folder / item, OUT / rel_item, gate=gate)
+                    self._copy_age = None
+                    if gate is not None and rows == 0:
+                        # Only system tables, or rows that the world already has: the copy would load nothing.
+                        (OUT / rel_item).unlink()
+                        self.counters["dlc_left_out"]["no row left"] += 1
+                        continue
+                    (self.items if gate is None else self.dlc_items.setdefault(gate, [])).append(rel_item)
+                    if gate is not None:
+                        self.dlc_nodes.setdefault(gate, set()).update(self._node_set() - nodes)
+                        self.dlc_sources.setdefault(gate, set()).add((age, mod.id, grp.id))
 
-    def copy_file(self, src: Path, dest: Path):
+    def _node_set(self) -> set[str]:
+        return {r[0] for r in self.sim.db.execute("SELECT ProgressionTreeNodeType FROM ProgressionTreeNodes")}
+
+    def _keep_dlc_delete(self, name: str, tname: str, table: str | None, op) -> bool:
+        """A DLC can change the content of its age with a Delete and a new row: Assyria's Antiquity data
+        deletes the codex unlocks of the Antiquity techs and adds its own (MOD_AQ_CODEX_REDUX, for every
+        civ but Assyria); its Exploration data does the same with the relics. Without the Delete a later
+        world would have both rows: two codices. The Delete stays when it removes only copied rows of
+        another age (applied here and kept in the copy), never a row of the world's own data (Sengoku's
+        Antiquity data deletes the Exploration Himeji unlock, which the Exploration world keeps), and
+        never a Types or Modifiers row (ids that a saved game names)."""
+        if table is None or tname in ("Types", "Modifiers"):
+            return False
+        try:
+            where = self.sim._row_values(table, op)
+        except KeyError:
+            return False
+        if not where:
+            return False
+        cond = " AND ".join(f'"{k}" = ?' for k in where)
+        count = lambda sim: sim.db.execute(f'SELECT COUNT(*) FROM "{table}" WHERE {cond}', list(where.values())).fetchone()[0]
+        here = count(self.sim)
+        if here == 0 or count(self.native) > 0:
+            return False
+        self.sim.db.execute(f'DELETE FROM "{table}" WHERE {cond}', list(where.values()))
+        self.counters["dlc_deletes"][f"{name} {tname}"] += here
+        return True
+
+    def copy_file(self, src: Path, dest: Path, gate: tuple[str, ...] | None = None) -> int | None:
+        """Copies one database file without what the world must not get. Returns the number of rows (effects in a
+        GameEffects file) left in the copy, or None for an SQL file. gate: the DLC gate of a DLC file's copy; a row or
+        effect that it leaves out because the world already has its key is recorded (dlc_dropped)."""
         name = c.rel(src)
         sim = self.sim
+        dlc = gate is not None
         if src.suffix.lower() == ".sql":
             sim.apply_file(src)
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dest)
-            return
+            return None
         root = ET.parse(src).getroot()
         changed = False
         if c.strip_ns(root.tag) == "GameEffects":
@@ -231,6 +367,15 @@ class WorldBuild:
                     root.remove(el)
                     changed = True
                     self.counters["dropped_effects"][name] += 1
+                    if dlc:
+                        self.dlc_dropped.setdefault(gate, []).append(("effect", c.strip_ns(el.tag), el.get("id")))
+            # Rule 2p: an effect of a world system (treasure fleets) in another age's data counts only in that age's world.
+            if self._copy_age and self._copy_age != self.world and "worldsys" not in disabled_rules(self.args):
+                for el in root:
+                    if c.strip_ns(el.tag) == "Modifier" and treasure_effect(el, self.treasure_units):
+                        add_age_requirement(el, self._copy_age, "the treasure-fleet modifier")
+                        changed = True
+                        self.world_system.append((el.get("id"), el.get("effect"), self._copy_age, name))
             sim.apply_game_effects(name, root)
         else:
             for tbl_el in list(root):
@@ -244,6 +389,8 @@ class WorldBuild:
                     continue
                 for op in list(tbl_el):
                     otag = c.strip_ns(op.tag)
+                    if otag == "Delete" and dlc and self._keep_dlc_delete(name, tname, table, op):
+                        continue
                     if otag in ("Update", "Delete", "Replace"):
                         tbl_el.remove(op)
                         changed = True
@@ -284,6 +431,8 @@ class WorldBuild:
                         changed = True
                         if issue.kind == "conflict":
                             self.counters["dropped_rows"][f"{name} {tname}"] += 1
+                            if dlc:
+                                self.dlc_dropped.setdefault(gate, []).append(("row", table, tuple(sorted(values.items()))))
                         else:
                             self.log["errors"].append((name, tname, issue.detail))
                 if len(tbl_el) == 0:
@@ -293,16 +442,21 @@ class WorldBuild:
         else:
             dest.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(src, dest)
+        return len(root) if c.strip_ns(root.tag) == "GameEffects" else sum(len(t) for t in root)
 
     def copy_text(self, groups, mods):
+        """English text of the copied groups, without the tags that the world's text (base game and
+        DLC) or an earlier copy already has. A DLC group's text goes with its DLC gate."""
         tags = set()
+        world_files = set()
         for mod, grp in c.applicable_groups(mods, self.world):
             for tag, paths in grp.actions:
                 if tag == "UpdateText":
                     for item in paths:
-                        f = mod.folder / item
-                        if "en_us" in item and f.exists():
-                            tags |= {el.get("Tag") for el in ET.parse(f).iter() if el.get("Tag")}
+                        world_files.add((mod.id, item))
+                        root = english_text(mod, item)
+                        if root is not None:
+                            tags |= {el.get("Tag") for el in root.iter() if el.get("Tag")}
         # Rule 2j: a kept resource's tooltip comes from its last valid age, when that age's text has it. Otherwise the
         # first age's copy won (the Antiquity "+2 Food" of Dates in the Modern world; Cloves "attainable in the next age").
         want = ({} if "oldres" in disabled_rules(self.args) else
@@ -315,26 +469,37 @@ class WorldBuild:
                         if "en_us" in item and item.rsplit("/", 1)[-1] not in TEXT_EXCLUDE:
                             defined |= {(age, el.get("Tag")) for el in ET.parse(mod.folder / item).iter() if el.get("Tag") in want}
         self.text_preferred = {k: a for k, a in want.items() if (a, k) in defined}
+        done = {}
         for age, mod, grp in groups:
             for tag, paths in grp.actions:
                 if tag != "UpdateText":
                     continue
                 for item in paths:
-                    if "en_us" not in item or item.rsplit("/", 1)[-1] in TEXT_EXCLUDE:
+                    skip, gate = self._skip_item(done, mod, grp, item, world_files)
+                    if skip or item.rsplit("/", 1)[-1] in TEXT_EXCLUDE:
                         continue
-                    root = ET.parse(mod.folder / item).getroot()
+                    root = english_text(mod, item)
+                    if root is None:
+                        continue
                     for table in list(root):
                         for row in list(table):
                             key = row.get("Tag")
                             if key in tags or self.text_preferred.get(key, age) != age:
                                 table.remove(row)
+                                if gate is not None and key in tags:
+                                    self.dlc_dropped.setdefault(gate, []).append(("text", "", key))
                             elif key:
                                 tags.add(key)
                         if len(table) == 0:
                             root.remove(table)
+                    if gate is not None and len(root) == 0:  # every tag already defined: the copy would load nothing
+                        self.counters["dlc_left_out"]["text: no row left"] += 1
+                        continue
                     rel_item = f"text/{self.w}/{mod.id}/{item}"
                     write_xml(root, OUT / rel_item)
-                    self.text_items.append(rel_item)
+                    (self.text_items if gate is None else self.dlc_text_items.setdefault(gate, [])).append(rel_item)
+                    if gate is not None:
+                        self.dlc_sources.setdefault(gate, set()).add((age, mod.id, grp.id))
 
     # -- rules -----------------------------------------------------------------
     def project_unlockers(self, projects: list[str]) -> list[tuple[str, str]]:
@@ -671,6 +836,17 @@ class WorldBuild:
                   "--     have promotions) and remakes other military units as the new age's type for their class",
                   "--     (Unit_ShadowReplacements); a civ that cannot build that type (behind its gate) lost the unit.",
                   "INSERT OR IGNORE INTO Unit_TransitionRetains (UnitType) SELECT UnitType FROM Units;"]
+        # The unit inventory (ui/ca-civ-age.js writes it at the age end, the transition script reads it at the load):
+        # one hidden narrative tag per unit type of every age and DLC, and a stamp. The pattern of rule 2l's tags.
+        inv = [f"NARRATIVE_TAG_CA_INV_{u.removeprefix('UNIT_')}" for u in self.inventory_units] + ["NARRATIVE_TAG_CA_INVSTAMP"]
+        # And 8 commander slots of 5 tags (level, XP and promotions of the unique commanders: ui/ca-civ-age.js).
+        inv += [f"NARRATIVE_TAG_CA_CMD{k}_{c}" for k in range(8) for c in "ABCDE"]
+        lines += ["--     The unit inventory: a hidden narrative tag per unit type (its count at the age end), a stamp, and 8",
+                  "--     unique-commander slots of 5 tags (level, XP, promotions)."]
+        for i in range(0, len(inv), 100):
+            part = inv[i:i + 100]
+            lines += ["INSERT OR IGNORE INTO Types (Type, Kind) VALUES " + ", ".join(f"('{t}', 'KIND_NARRATIVE_TAG')" for t in part) + ";",
+                      "INSERT OR IGNORE INTO NarrativeTags (NarrativeTagType) VALUES " + ", ".join(f"('{t}')" for t in part) + ";"]
         # (Removed: rule 2e, ObsoletesTraditionType = NULL. It did not stop the Modern-load policy loss
         # (iteration 20261025-001907) and made about 100 tradition upgrades stack inside each age.)
         lines += ["", "-- 3. Governments: the chooser lists every StartingGovernments row; offer the world age's.",
@@ -919,38 +1095,55 @@ class WorldBuild:
         """Catch-up research for the setup option: modifier definitions (always loaded, harmless
         when not attached) and, per option value, the SQL that attaches them to every major player.
         No requirement on the player: a civ that has the nodes gains nothing, so the bonus goes to
-        civs behind the world, and to any civ that skipped an old node."""
+        civs behind the world, and to any civ that skipped an old node.
+        The nodes of copied DLC trees (self.dlc_nodes) get modifiers of their own per DLC gate, defined and attached
+        only with that DLC (catchup_dlc_files), so that a game without the DLC has no modifier that names its nodes.
+        The base modifiers keep the node lists of 0.8.0 (a saved game names a modifier by its list position).
+        Returns (defs, sql per option value, node counts, {gate: (defs, sql per option value)})."""
         earlier = [a for a in AGES if later(self.world, a)]
         if not earlier:
-            return [], {}, {}
+            return [], {}, {}, {}
         rows = self.sim.db.execute(
             "SELECT n.ProgressionTreeNodeType, t.SystemType FROM ProgressionTreeNodes n JOIN ProgressionTrees t "
             f"ON t.ProgressionTreeType = n.ProgressionTree WHERE t.AgeType IN ({', '.join('?' * len(earlier))}) "
             "ORDER BY t.SystemType, n.ProgressionTree, n.ProgressionTreeNodeType", earlier).fetchall()
-        nodes = defaultdict(list)
+        gate_of = {n: gate for gate, ns in self.dlc_nodes.items() for n in ns}
+        nodes, dlc_nodes = defaultdict(list), defaultdict(lambda: defaultdict(list))
         for n, system in rows:
             if n not in removed:
-                nodes[system].append(n)
+                (nodes if n not in gate_of else dlc_nodes[gate_of[n]])[system].append(n)
         # The Breakthrough into the world age ends the lag, so it counts as the end of the age before.
         nodes["SYSTEM_TECH"] += [GATES[a] for a in GATES if not later(a, self.world)]
         nodes["SYSTEM_CULTURE"] += [CIVIC_GATES[a] for a in GATES if not later(a, self.world)]
         g = "{GameEffects}"
-        defs, sql = [], {}
-        for value, pct in CATCHUP.items():
-            lines = [f"-- Catch-up research ({value}): +{pct}% toward the nodes of earlier ages, for every major player."]
-            for system in sorted(nodes):
-                for i in range(0, len(nodes[system]), CATCHUP_CHUNK):
-                    mid = f"CA_CATCHUP_{pct}_{system[len('SYSTEM_'):]}_{i // CATCHUP_CHUNK}"
-                    m = ET.Element(f"{g}Modifier", {"id": mid, "collection": "COLLECTION_MAJOR_PLAYERS",
-                                                    "effect": "EFFECT_PLAYER_ADJUST_PROGRESSION_TREE_EFFICIENCY"})
-                    ET.SubElement(m, f"{g}Argument", {"name": "SystemType"}).text = system
-                    ET.SubElement(m, f"{g}Argument", {"name": "ProgressionTreeNodeType"}).text = \
-                        ",".join(nodes[system][i:i + CATCHUP_CHUNK])
-                    ET.SubElement(m, f"{g}Argument", {"name": "Percent"}).text = str(pct)
-                    defs.append(m)
-                    lines.append(f"INSERT INTO GameModifiers (ModifierId) VALUES ('{mid}');")
-            sql[value] = "\n".join(lines) + "\n"
-        return defs, sql, {s: len(v) for s, v in nodes.items()}
+
+        def modifiers(lists: dict, tag: str) -> tuple[list[ET.Element], dict[str, str]]:
+            defs, sql = [], {}
+            for value, pct in CATCHUP.items():
+                lines = [f"-- Catch-up research ({value}): +{pct}% toward the nodes of earlier ages, for every major player"
+                         + (f" (nodes of DLC {tag[1:]})." if tag else ".")]
+                for system in sorted(lists):
+                    for i in range(0, len(lists[system]), CATCHUP_CHUNK):
+                        mid = f"CA_CATCHUP_{pct}_{system[len('SYSTEM_'):]}{tag}_{i // CATCHUP_CHUNK}"
+                        m = ET.Element(f"{g}Modifier", {"id": mid, "collection": "COLLECTION_MAJOR_PLAYERS",
+                                                        "effect": "EFFECT_PLAYER_ADJUST_PROGRESSION_TREE_EFFICIENCY"})
+                        ET.SubElement(m, f"{g}Argument", {"name": "SystemType"}).text = system
+                        ET.SubElement(m, f"{g}Argument", {"name": "ProgressionTreeNodeType"}).text = \
+                            ",".join(lists[system][i:i + CATCHUP_CHUNK])
+                        ET.SubElement(m, f"{g}Argument", {"name": "Percent"}).text = str(pct)
+                        defs.append(m)
+                        lines.append(f"INSERT INTO GameModifiers (ModifierId) VALUES ('{mid}');")
+                sql[value] = "\n".join(lines) + "\n"
+            return defs, sql
+
+        defs, sql = modifiers(nodes, "")
+        per_gate = {gate: modifiers(lists, "_" + re.sub(r"[^A-Z0-9]+", "_", dlc_gate_id(gate).upper()))
+                    for gate, lists in sorted(dlc_nodes.items())}
+        counts = {s: len(v) for s, v in nodes.items()}
+        for lists in dlc_nodes.values():
+            for s, v in lists.items():
+                counts[f"{s} (DLC)"] = counts.get(f"{s} (DLC)", 0) + len(v)
+        return defs, sql, counts, per_gate
 
     def effects_xml(self, defs) -> ET.Element:
         root = ET.Element("{GameEffects}GameEffects")
@@ -1272,13 +1465,17 @@ def modinfo_xml(builds: list[WorldBuild], checks: bool, fast, game: Path) -> str
     crit = "\n".join(f'\t\t<Criteria id="world-{b.w}">\n\t\t\t<AgeInUse>{b.world}</AgeInUse>\n\t\t</Criteria>' for b in builds)
     groups = []
     for b in builds:
-        for value, item in b.catchup_items.items():
-            cid = f"world-{b.w}-catchup-{CATCHUP[value]}"
+        # The catch-up of copied DLC trees (catchup): with the option value and the DLC gate's modules.
+        dlc_catchup = [((value, gate), item, f"-{dlc_gate_id(gate)}", "".join(f"\n\t\t\t<ModInUse>{m}</ModInUse>" for m in gate))
+                       for (value, gate), item in b.catchup_dlc_items.items()]
+        for key, item, suffix, mods in [(value, item, "", "") for value, item in b.catchup_items.items()] + dlc_catchup:
+            value = key[0] if isinstance(key, tuple) else key
+            cid = f"world-{b.w}-catchup-{CATCHUP[value]}{suffix}"
             crit += (f'\n\t\t<Criteria id="{cid}">\n\t\t\t<AgeInUse>{b.world}</AgeInUse>\n'
                      f'\t\t\t<ConfigurationValueMatches>\n\t\t\t\t<Group>Game</Group>\n'
                      f'\t\t\t\t<ConfigurationId>{CATCHUP_KEY}</ConfigurationId>\n\t\t\t\t<Value>{value}</Value>\n'
-                     f'\t\t\t</ConfigurationValueMatches>\n\t\t</Criteria>')
-            groups.append(f"""		<ActionGroup id="ca-{b.w}-catchup-{CATCHUP[value]}" scope="game" criteria="{cid}">
+                     f'\t\t\t</ConfigurationValueMatches>{mods}\n\t\t</Criteria>')
+            groups.append(f"""		<ActionGroup id="ca-{b.w}-catchup-{CATCHUP[value]}{suffix}" scope="game" criteria="{cid}">
 			<Properties><LoadOrder>210</LoadOrder></Properties>
 			<Actions>
 				<UpdateDatabase>
@@ -1308,6 +1505,31 @@ def modinfo_xml(builds: list[WorldBuild], checks: bool, fast, game: Path) -> str
 				<UpdateText>
 {item_lines(b.text_items)}
 				</UpdateText>
+			</Actions>
+		</ActionGroup>""")
+        # DLC content of the other ages: only with its DLC (dlc_gate), after the base game's copies.
+        for gate in list(b.dlc_items) + [g for g in b.dlc_text_items if g not in b.dlc_items]:
+            cid = f"world-{b.w}-{dlc_gate_id(gate)}"
+            mods = "".join(f"\n\t\t\t<ModInUse>{m}</ModInUse>" for m in gate)
+            crit += f'\n\t\t<Criteria id="{cid}">\n\t\t\t<AgeInUse>{b.world}</AgeInUse>{mods}\n\t\t</Criteria>'
+            actions = ""
+            if b.dlc_items.get(gate):
+                actions += f"\t\t\t\t<UpdateDatabase>\n{item_lines(b.dlc_items[gate])}\n\t\t\t\t</UpdateDatabase>\n"
+            if b.dlc_text_items.get(gate):
+                actions += f"\t\t\t\t<UpdateText>\n{item_lines(b.dlc_text_items[gate])}\n\t\t\t\t</UpdateText>\n"
+            groups.append(f"""		<ActionGroup id="ca-{b.w}-{dlc_gate_id(gate)}" scope="game" criteria="{cid}">
+			<Properties><LoadOrder>110</LoadOrder></Properties>
+			<Actions>
+{actions}			</Actions>
+		</ActionGroup>""")
+            # Rule 2n for the nodes of this gate's copied trees: with the rules (after the copies), only with the DLC.
+            if b.mastery_dlc_items.get(gate):
+                groups.append(f"""		<ActionGroup id="ca-{b.w}-mastery-{dlc_gate_id(gate)}" scope="game" criteria="{cid}">
+			<Properties><LoadOrder>200</LoadOrder></Properties>
+			<Actions>
+				<UpdateDatabase>
+{item_lines(b.mastery_dlc_items[gate])}
+				</UpdateDatabase>
 			</Actions>
 		</ActionGroup>""")
     checks_group = """
@@ -1784,12 +2006,18 @@ def mastery_rows(sim) -> list[dict]:
         "WHERE u.TargetKind = 'KIND_MODIFIER' ORDER BY 1, 2") if int(d) < int(top)]
 
 
-def mastery_split_rule(sim, world: str, off: bool) -> tuple[list[str], list[ET.Element], list[dict]]:
+def mastery_split_rule(sim, world: str, off: bool, gate_of: dict | None = None
+                       ) -> tuple[list[str], list[ET.Element], list[dict], dict[tuple, tuple[list[str], list[ET.Element]]]]:
     """Rule 2n for one world: SQL lines, the copies' definitions, and one record per row at risk (for the build report,
     the build check and scenarios/mastery_census.js). sim: the world as built so far (base game, DLC and the mod
-    without this rule). off: the negative control (--disable-rule mastery): records only."""
+    without this rule). off: the negative control (--disable-rule mastery): records only.
+    gate_of: node -> DLC gate for the nodes of copied DLC trees (WorldBuild.dlc_nodes). Their lines and copies are
+    returned per gate (the last value), for files that load only with the DLC: a game without the DLC then has no copy
+    that names its nodes. The other lines and copies are as before (0.8.0 saves name them)."""
     g = "{GameEffects}"
-    lines, defs, info, unknown = [], [], [], []
+    info, unknown = [], []
+    gate_of = gate_of or {}
+    out = defaultdict(lambda: ([], []))  # gate (None: every game) -> (lines, defs)
     node_effects = defaultdict(list)  # node -> the effects of all its modifier unlock rows (any depth)
     for n, t in sim.db.execute("SELECT ProgressionTreeNodeType, TargetType FROM ProgressionTreeNodeUnlocks WHERE TargetKind = 'KIND_MODIFIER'"):
         d = modifier_definition(sim, t)
@@ -1811,6 +2039,7 @@ def mastery_split_rule(sim, world: str, off: bool) -> tuple[list[str], list[ET.E
         if kind not in ("additive", "switch") or off:
             continue
         node, depth = row["node"], row["depth"]
+        lines, defs = out[gate_of.get(node)]
         if row["top"] != depth + 1:
             raise SystemExit(f"world {world}, rule 2n: {node} has unlocks {row['top'] - depth} depths above {row['modifier']} "
                              "(the rule knows one depth above; extend it)")
@@ -1847,12 +2076,15 @@ def mastery_split_rule(sim, world: str, off: bool) -> tuple[list[str], list[ET.E
                          f"does not know (add it to MASTERY_ADDITIVE, MASTERY_SWITCH, MASTERY_CARRIED, MASTERY_ONCE or MASTERY_TEXT in "
                          f"build_mod.py, and test it): {unknown}")
     if off:
-        return ["", "-- NEGATIVE CONTROL mastery: a node above an unlock row's depth loses that row's modifier at a world transition."], [], info
+        return ["", "-- NEGATIVE CONTROL mastery: a node above an unlock row's depth loses that row's modifier at a world transition."], [], info, {}
     head = ["", "-- 2n. A node above an unlock row's depth keeps that row's modifier across a world transition (the engine",
             "--     attaches again only the unlocks of the node's current depth): a hidden row at the next depth names a",
             "--     copy. For an effect that counts twice when attached twice, the row itself names a copy that stops at",
             "--     the next depth. Grants, text rows and the settlement cap (the engine carries it) are left."]
-    return head + lines, defs, info
+    lines, defs = out[None]
+    per_gate = {gate: (["-- 2n. Rule 2n for the nodes of the copied trees of DLC " + ", ".join(gate) + " (rule 2o)."] + gl, gd)
+                for gate, (gl, gd) in out.items() if gate is not None and (gl or gd)}
+    return head + lines, defs, info, per_gate
 
 
 def modifier_icons(game: Path, ids: set[str]) -> dict[str, str]:
@@ -1886,6 +2118,7 @@ def mastery_icons_xml(game: Path, builds) -> tuple[str, int, int]:
     """Rule 2n: the icon aliases of the copies that an unlock row names now (the "low" copies; the hidden rows show no
     icon). Returns the file's text, the number of aliases and the number of copies."""
     copies = {e["low"]: e["modifier"] for b in builds for e in getattr(b, "mastery", []) if e["low"]}
+    copies.update({e["copy"]: e["modifier"] for b in builds for e in getattr(b, "world_rows", []) if e["copy"]})  # rule 2p
     icons = modifier_icons(game, set(copies.values()))
     rows = [f'\t\t<Row ID="{low}" OtherID="{icons[orig]}"/>' for low, orig in sorted(copies.items()) if orig in icons]
     text = ('<?xml version="1.0" encoding="utf-8"?>\n<!-- Generated by build_mod.py (rule 2n). Do not edit. -->\n<Database>\n\t<IconAliases>\n'
@@ -1893,10 +2126,12 @@ def mastery_icons_xml(game: Path, builds) -> tuple[str, int, int]:
     return text, len(rows), len(copies)
 
 
-def check_mastery_rows(sim, world: str, info: list[dict]) -> None:
+def check_mastery_rows(sim, world: str, info: list[dict], renamed: dict | None = None) -> None:
     """The build check of rule 2n, on the world as the game loads it: every modifier unlock row below its node's highest
     depth has its hidden row with the copy at the next depth (and, for an additive effect, names the copy that stops), or
-    is a row that the rule leaves on purpose (a grant, a text line)."""
+    is a row that the rule leaves on purpose (a grant, a text line). renamed: (node, copy) -> original modifier for the
+    rows that rule 2p points at a copy (Social Class's victory points: a grant that rule 2n leaves)."""
+    renamed = renamed or {}
     have = {(n, t, int(d)) for n, t, d in sim.db.execute(
         "SELECT ProgressionTreeNodeType, TargetType, UnlockDepth FROM ProgressionTreeNodeUnlocks WHERE TargetKind = 'KIND_MODIFIER'")}
     kept = {(e["node"], e["low"] or e["modifier"]): e for e in info if e["high"]}  # by the row's target as it is now
@@ -1909,10 +2144,211 @@ def check_mastery_rows(sim, world: str, info: list[dict]) -> None:
     bad += [f"{e['node']} {e['modifier']}: the copy {mid} has no definition in the loaded world" for e in info
             for mid in (e["low"], e["high"]) if mid and mid not in sim.modifiers]
     bad += [f"{r['node']} {r['modifier']} (depth {r['depth']} of {r['top']})" for r in mastery_rows(sim)
-            if (r["node"], r["modifier"]) not in kept and (r["node"], r["modifier"]) not in left]
+            if (r["node"], r["modifier"]) not in kept
+            and (r["node"], renamed.get((r["node"], r["modifier"]), r["modifier"])) not in left]
     if bad:
         raise SystemExit(f"world {world}, rule 2n: modifier unlock rows that a world transition would drop for a node at a higher "
                          f"depth: {bad}")
+
+
+# Rule 2p. Effects of a world system count only in their own world age. In the base game a world system (the victory
+# points of a tree, treasure fleets) lives in one world age: its rows do not exist in the other worlds. The mod puts
+# content of every age into every world, and its joined trees live across worlds, so two effects counted where the base
+# game never counts them (the victory point entries of the Modern test saves of 0.3.0 to 0.7.0; world_system.js):
+#   victory points of a tree node: at the load of a new world the engine attaches again the unlock rows of each node's
+#            current depth, and a victory point grant is a one-shot add that lands in the new world's empty tracker
+#            (the carried points are in a separate carry-over tracker, so the grant's ReplacePoints cannot see them).
+#            Every Modern test save of 0.3.0 to 0.7.0 has Literacy three times (its turn in Antiquity, turn 1 of the
+#            Exploration world, turn 1 of the Modern world) and the mastered Exploration techs twice. The rule points each
+#            such row at a copy with the owner requirement "the world age is the node's own age" (the base game guards
+#            its persistent wonder grants the same way, with IsCurrentAge). A node done in its own world gives its points
+#            once; a node done in an earlier world gives them at the load of its own world; a node done in a later world
+#            gives none (as in the base game, where the tree is gone by then).
+#   treasure fleets: the effects that make treasure fleets, in the Exploration data copied into the other worlds, get
+#            the same requirement with the age of the data they come from (WorldBuild.copy_file). The yields of
+#            treasure resources (the Haven's gold, rule 2j's kept resources) are not effects of this list and stay.
+# Effects by type, so that a new DLC's rows are found: an effect whose name looks like one of these systems but is in no
+# set below stops the build (decide its set, and test it).
+WORLD_SYSTEM_GRANTS = {"EFFECT_PLAYER_GRANT_VICTORY_TRACKER_POINTS", "EFFECT_PLAYER_GRANT_VICTORY_POINT", "EFFECT_PLAYER_GRANT_LEGACY_POINTS"}
+# Victory and legacy effects on tree rows that are not a one-shot add: each has a remove in the engine (the vtables of
+# 2026-12-06), so a second attachment at a load changes nothing.
+WORLD_SYSTEM_GRANT_KEPT = {"EFFECT_PLAYER_ACTIVATE_VICTORY_POINT_TRACKER", "EFFECT_PLAYER_GRANT_VICTORY_POINT_TRACKER_BONUS"}
+WORLD_SYSTEM_GRANT_NAMES = re.compile(r"VICTORY|LEGACY|TRIUMPH")
+# The effects that make treasure fleets (and the belief that turns them into relics). A modifier whose UnitType argument
+# is a treasure-fleet unit (TypeTags UNIT_CLASS_NAVAL_TREASURE: narrative rewards, the Mandarin) is one too.
+WORLD_SYSTEM_TREASURE = {"EFFECT_ADJUST_CITY_AUTO_TREASURE_FLEET", "EFFECT_ADJUST_CITY_TREASURE_FLEET_MOD",
+                         "EFFECT_DAE_ESPIONAGE_SPAWN_TREASURE_FLEET", "EFFECT_ADJUST_PLAYER_RELIC_CONVERTING_TREASURE_FLEETS"}
+WORLD_SYSTEM_TREASURE_TAG = "UNIT_CLASS_NAVAL_TREASURE"
+
+
+def add_age_requirement(el: ET.Element, age: str, what: str) -> None:
+    """Adds the owner requirement "the world age is `age`" (REQUIREMENT_GAME_AGE_TYPE_MATCH, the base game's form: 119 of
+    its uses are owner requirements) to a modifier definition, in the element's own XML namespace."""
+    ns = el.tag[:el.tag.index("}") + 1] if el.tag.startswith("{") else ""
+    reqs = next((ch for ch in el if c.strip_ns(ch.tag) == "OwnerRequirements"), None)
+    if reqs is None:
+        reqs = ET.Element(f"{ns}OwnerRequirements")
+        el.insert(0, reqs)
+    elif reqs.attrib and reqs.attrib != {"type": "REQUIREMENTSET_TEST_ALL"}:
+        raise SystemExit(f"rule 2p: {what} {el.get('id')} has owner requirements with {reqs.attrib} (not an 'all' set: the rule "
+                         "cannot add its requirement)")
+    r = ET.SubElement(reqs, f"{ns}Requirement", {"type": "REQUIREMENT_GAME_AGE_TYPE_MATCH"})
+    ET.SubElement(r, f"{ns}Argument", {"name": "AgeType"}).text = age
+
+
+def treasure_effect(el: ET.Element, units: set[str]) -> bool:
+    """True for a modifier that makes treasure fleets (rule 2p); stops the build on an effect that names treasure but is
+    in no set."""
+    effect = el.get("effect") or ""
+    if effect in WORLD_SYSTEM_TREASURE or set(argument_values(el, "UnitType")) & units:
+        return True
+    if "TREASURE" in effect:
+        raise SystemExit(f"rule 2p: the effect {effect} of {el.get('id')} names treasure but is not in WORLD_SYSTEM_TREASURE "
+                         "(build_mod.py): decide whether it makes treasure fleets, and test it")
+    return False
+
+
+def modifier_effects(sim, el: ET.Element, above: tuple = ()) -> set:
+    """The effects of a modifier: its own, or for EFFECT_ATTACH_MODIFIERS those of what it attaches (recursively)."""
+    if el.get("effect") != "EFFECT_ATTACH_MODIFIERS":
+        return {el.get("effect")}
+    out = set()
+    for mid in argument_values(el, "ModifierId"):
+        child = modifier_definition(sim, mid) if mid not in above else None
+        if child is not None:
+            out |= modifier_effects(sim, child, above + (el.get("id"),))
+    return out
+
+
+def node_native_ages(sims: dict) -> dict[str, set[str]]:
+    """Tree node -> the world ages whose own data (base game and DLC, without the mod) defines it."""
+    out = defaultdict(set)
+    for age, sim in sims.items():
+        for (n,) in sim.db.execute("SELECT ProgressionTreeNodeType FROM ProgressionTreeNodes"):
+            out[n].add(age)
+    return out
+
+
+def world_system_rule(sim, world: str, off: bool, node_ages: dict[str, set[str]], gate_of: dict | None = None
+                      ) -> tuple[list[str], list[ET.Element], list[dict]]:
+    """Rule 2p for the tree rows of one world: SQL lines, the copies' definitions, and one record per victory point row
+    (build report, build check, scenarios). sim: the world as built so far (as rule 2n's). off: the negative control
+    (--disable-rule worldsys): records only."""
+    lines, defs, info, unknown = [], [], [], []
+    rows = sim.db.execute("SELECT ProgressionTreeNodeType, TargetType, UnlockDepth FROM ProgressionTreeNodeUnlocks "
+                          "WHERE TargetKind = 'KIND_MODIFIER' ORDER BY 1, 2").fetchall()
+    for node, mid, depth in rows:
+        el = modifier_definition(sim, mid)
+        if el is None:
+            continue
+        effects = modifier_effects(sim, el)
+        unknown += [f"{node} {mid}: {e}" for e in sorted(effects - WORLD_SYSTEM_GRANTS - WORLD_SYSTEM_GRANT_KEPT)
+                    if e and WORLD_SYSTEM_GRANT_NAMES.search(e)]
+        if not effects & WORLD_SYSTEM_GRANTS:
+            continue
+        ages = node_ages.get(node, set())
+        entry = {"node": node, "modifier": mid, "depth": int(depth), "effects": sorted(effects), "age": None, "copy": None,
+                 "points": (argument_values(el, "Points") or argument_values(el, "Amount") or [None])[0]}
+        info.append(entry)
+        if len(ages) != 1:  # a node of every age (attribute trees) or the mod's own node: no world age of its own
+            entry["why"] = f"defined in {sorted(ages) or 'no'} world ages' data"
+            continue
+        entry["age"] = next(iter(ages))
+        if gate_of and node in gate_of:
+            raise SystemExit(f"world {world}, rule 2p: the victory point row {node} {mid} is on a node of a copied DLC tree "
+                             f"({gate_of[node]}): extend the rule (files per DLC gate, as rule 2n's)")
+        if off:
+            continue
+        cp = copy.deepcopy(el)
+        cp.set("id", f"CA_WORLD_{node.removeprefix('NODE_')}_{mid}")
+        add_age_requirement(cp, entry["age"], "the victory point modifier")
+        defs.append(cp)
+        entry["copy"] = cp.get("id")
+        lines.append(f"UPDATE ProgressionTreeNodeUnlocks SET TargetType = '{entry['copy']}' WHERE ProgressionTreeNodeType = '{node}' "
+                     f"AND TargetKind = 'KIND_MODIFIER' AND TargetType = '{mid}' AND UnlockDepth = {depth};")
+    if unknown:
+        raise SystemExit(f"world {world}, rule 2p: tree unlocks with a victory, legacy or triumph effect that the rule does not know "
+                         f"(add it to WORLD_SYSTEM_GRANTS or WORLD_SYSTEM_GRANT_KEPT in build_mod.py, and test it): {unknown}")
+    if off:
+        return ["", "-- NEGATIVE CONTROL worldsys: victory point rows of the trees are given again at each world load, and "
+                "treasure fleets are made in every world."], [], info
+    head = ["", "-- 2p. Effects of a world system count only in their own world age: each victory point row of a tree names",
+            "--     a copy with the owner requirement 'the world age is the node's own age' (the engine attaches the rows",
+            "--     again at each world load, and a victory point grant adds again)."]
+    return head + lines, defs, info
+
+
+def _age_requirements(el: ET.Element) -> list[str]:
+    """The AgeType of each REQUIREMENT_GAME_AGE_TYPE_MATCH (not inverse) in a modifier's requirements."""
+    return [a.text.strip() for r in el.iter() if c.strip_ns(r.tag) == "Requirement" and r.get("type") == "REQUIREMENT_GAME_AGE_TYPE_MATCH"
+            and r.get("inverse") != "true" for a in r if c.strip_ns(a.tag) == "Argument" and a.get("name") == "AgeType" and a.text]
+
+
+def check_world_system_treasure(sim, world: str, natives: dict, units: set[str]) -> tuple[dict, list[str]]:
+    """Rule 2p's treasure part, on the world as the game loads it (all DLC): every modifier that the world's own data
+    lacks and exactly one other world age's data defines (a copy of another age) is compared with that definition. A
+    treasure-fleet effect (treasure_effect) must carry one more "the world age is <its own age>" requirement than the
+    original; any other copied effect (the Haven's gold per Treasure resource among them) must carry none more. A DLC
+    set loads a subset of the same copy files, so the all-DLC load covers the copies of every set. Returns the counts
+    (treasure copies, other copies, other copies with the Treasure resource class) and the problems."""
+    files: dict[str, dict] = {}
+
+    def loaded(mid):  # the definition as the built world loads it, read now (modifier_definition caches files)
+        f = effect_file(sim.modifiers[mid])
+        if f not in files:
+            files[f] = {x.get("id"): x for x in ET.parse(f).getroot() if c.strip_ns(x.tag) == "Modifier"}
+        return files[f].get(mid)
+    own = natives[world].modifiers
+    counts, bad = Counter(), []
+    for mid in sorted(sim.modifiers):
+        if mid in own:
+            continue
+        ages = [a for a, s in natives.items() if a != world and mid in s.modifiers]
+        if len(ages) != 1:
+            continue
+        orig, el = modifier_definition(natives[ages[0]], mid), loaded(mid)
+        if orig is None or el is None:
+            continue
+        added = _age_requirements(el).count(ages[0]) - _age_requirements(orig).count(ages[0])
+        if treasure_effect(orig, units):
+            counts["treasure"] += 1
+            if added != 1:
+                bad.append(f"{mid} ({orig.get('effect')}, {NAME[ages[0]]} data): {added:+d} requirements 'the world age is "
+                           f"{ages[0]}' (want +1)")
+        else:
+            counts["other"] += 1
+            counts["treasure resource"] += "RESOURCECLASS_TREASURE" in argument_values(orig, "ResourceClassType")
+            if added != 0:
+                bad.append(f"{mid} ({orig.get('effect')}, {NAME[ages[0]]} data): {added:+d} requirements 'the world age is "
+                           f"{ages[0]}' (not a treasure-fleet effect: want +0)")
+    if world != "AGE_EXPLORATION" and not counts["treasure"]:
+        bad.insert(0, "control: no copied treasure-fleet effect in this world (the check saw nothing)")
+    return dict(counts), bad
+
+
+def check_world_system_rows(sim, world: str, info: list[dict], natives: dict | None = None, units: set[str] | None = None) -> list[str]:
+    """The build check of rule 2p, on the world as the game loads it: every victory point row of a node of one world age
+    names its copy, and the copy is defined with the age requirement; with natives (each world age's own data) and
+    units (the treasure-fleet units), also the treasure part (check_world_system_treasure). Returns the problems: main()
+    stops the build on one; a negative-control build (--disable-rule worldsys) prints them instead."""
+    have = {(n, t) for n, t in sim.db.execute(
+        "SELECT ProgressionTreeNodeType, TargetType FROM ProgressionTreeNodeUnlocks WHERE TargetKind = 'KIND_MODIFIER'")}
+    bad = [f"{e['node']} {e['modifier']}: no copy" for e in info if e["age"] and not e["copy"]]
+    bad += [f"{e['node']}: the row does not name {e['copy']}" for e in info if e["copy"] and (e["node"], e["copy"]) not in have]
+    bad += [f"{e['node']}: the original {e['modifier']} is still named" for e in info if e["copy"] and (e["node"], e["modifier"]) in have]
+    for e in info:
+        el = None
+        if e["copy"] and e["copy"] in sim.modifiers:  # read the file as written now (modifier_definition caches files)
+            el = next((x for x in ET.parse(effect_file(sim.modifiers[e["copy"]])).getroot()
+                       if c.strip_ns(x.tag) == "Modifier" and x.get("id") == e["copy"]), None)
+        if e["copy"] and (el is None or e["age"] not in argument_values(el, "AgeType", deep=True)):
+            bad.append(f"{e['node']}: the copy {e['copy']} is not defined with the requirement of {e['age']}")
+    bad = [f"victory point row {p}" for p in bad]
+    if natives is not None:
+        counts, treasure_bad = check_world_system_treasure(sim, world, natives, units or set())
+        print(f"rule 2p check, world {SHORT[world]}: {len(info)} victory point rows; copied effects of another age: {counts}")
+        bad += [f"treasure: {p}" for p in treasure_bad]
+    return bad
 
 
 # The proof of each rule (docs/testing.md, "Keeping the tests current"): the check or scenario that fails when the rule
@@ -1921,7 +2357,15 @@ RULE_PROOFS = {
     "1": "continuity of techs and civics (STATE, AGEEND, CIVICS: CONTINUITY FAIL); TECHGATE and CIVICGATE",
     "2": "gate_content.js (an Exploration building needs no unlock after the gate); production by native age (report)",
     "2b": "units of a later age at a transition or in its first turn (LEAK FAIL)",
-    "2c": "units kept at the reload (RELOADUNITS: DUPLICATE and LOST FAIL)",
+    "2c": "units kept at the reload (RELOADUNITS: DUPLICATE and LOST FAIL; with the unit inventory a unit off by class "
+          "fails, and INVENTORY FAIL when the age-end record is missing, not used or a unit is not made); the unit inventory: "
+          "inventory_store.js (every major's age-end record survives the load, is read and cleared), inventory_restore.js "
+          "(a recorded unit with no shadow is made), army_transition.js CAPack=MEDJAY+SLINGER (a removed packed unique unit "
+          "comes back in its army); negative control --disable-rule inventory (inventory_store.js and inventory_restore.js "
+          "fail); the shadow plan: army_transition.js CAPack=MEDJAY+SLINGER CANoInventory=1, negative control --disable-rule "
+          "shadowplot (the Medjay is lost); commander promotions: commander_promos.js (a lost Legatus, recorded by a test "
+          "hook, comes back on its plot with its level, XP and both promotions; CMDRESTORE and CMDPROMO records; COMMANDER "
+          "FAIL in whole games), negative control --disable-rule cmdpromo (the test form fails; CAExpect=none passes there)",
     "2d": "production and purchase leaks, units held at the age end (LEAK FAIL); gate_content.js",
     "2f": "production leaks of Exploration civ-tree items in the Modern world (LEAK FAIL)",
     "2g": "upgrade_across_ages.js",
@@ -1937,6 +2381,26 @@ RULE_PROOFS = {
           "trees: the active copy by depth, in each world; the values of specialist cap and tradition slots; the copies' icons); "
           "update_051.js (a game saved with 0.5.1); the build stops on an effect it does not know or a row left at risk "
           "(check_mastery_rows)",
+    "2o": "dlc_units_transition.js (a DLC civ's unique units of an earlier age through a civ change: no extra unit, none "
+          "lost, the types in the new world's data; the keep-civ rows, CAExpectCase=kept, are in the list but have no pass "
+          "yet); dlc_wonder_world.js (the Battersea Power Station in "
+          "the Exploration world: locked before the Modern Breakthrough, free after it and Electricity's mastery; the "
+          "Mausoleum at Halicarnassus after Iron Working); iterate.py U-DLC-EARLIER CASE lines (DUPLICATE and LOST UNITS "
+          "FAIL with the copies); dlc_node_depth.js (Iron Working mastered in the "
+          "Antiquity world with the Gauls DLC keeps depth 2 at the Exploration load); negative control --disable-rule "
+          "dlccopy (dlc_node_depth.js CAExpect=lost: the node is reset); build checks check_dlc_scope, check_dlc_own_rows "
+          "and check_node_depths (--package refuses a problem)",
+    "2p": "victory points: world_system.js (Literacy researched in the Antiquity world gives its science victory points "
+          "once, and the Exploration load does not give them again: the victory point steps of 20261207-011543-w1 and "
+          "012612-w1, whose reports failed on the treasure steps of that form, since removed); negative control "
+          "--disable-rule worldsys (the points come again: 011941-w1, 012901-w1); the whole games 20261207-005944-w4 and -w5 "
+          "(no victory point entry repeated in the Modern autosaves); the build stops on a victory, legacy or triumph effect "
+          "it does not know and on a victory point row left without its copy (check_world_system_rows). Treasure fleets: the "
+          "build check check_world_system_treasure (in check_world_system_rows): in each world every copied treasure-fleet "
+          "effect of another age carries its own age's requirement, and no other copied effect (the Haven's gold per "
+          "Treasure resource) gets one; it found both defects injected into a finished build (2026-12-07) and reports the "
+          "11 copies per Antiquity and Modern world on the negative control; an unknown treasure effect stops the build. "
+          "No game step can read it (the active modifier list never showed the effect, also in the Exploration world)",
     "3": "GOV-AGE (a government of another age: FAIL)",
     "4": "test setting",
     "5": "meet_distant.js (meeting flag); deep_ocean_turn.js and ocean_damage.js (ocean travel); BUILD and GATE (reports)",
@@ -1965,18 +2429,57 @@ def check_rule_proofs(sql: str, world: str) -> None:
         raise SystemExit(f"world {world}: rule(s) {', '.join(missing)} have no proof in RULE_PROOFS (build_mod.py; docs/testing.md)")
 
 
+def inventory_classes(sims: dict) -> tuple[dict[str, str], dict[str, str], list[str]]:
+    """The unit inventory's class of each unit type of every age and DLC, as caInvClass in the transition script computes
+    it: "DOMAIN/COMMANDER" for a commander (TypeTags UNIT_CLASS_COMMAND), else "DOMAIN/CORE_CLASS/TAG" with the first
+    Unit_TransitionShadows row (rowid order, the engine's table) of the type's domain and core class whose tag the type
+    has, else "DOMAIN/CORE_CLASS/none". A unique unit takes the class of the base type it replaces (UnitReplaces): the
+    game converts it to that type at a civ change. Returns (classes, bases: unique -> base, the unique units whose own
+    class differs from their base's, named in the build output). The transition script uses both maps, also for a type
+    that its world does not define (DLC content of an earlier age: U-DLC-EARLIER) or whose UnitReplaces row rule 2i
+    deletes. sims: the base game with DLC (no mod) per age."""
+    rows = sims[AGES[-1]].db.execute("SELECT Domain, CoreClass, Tag FROM Unit_TransitionShadows ORDER BY rowid").fetchall()
+    own, bases = {}, {}
+    for age in AGES:
+        db = sims[age].db
+        tags: dict[str, set[str]] = {}
+        for t, tag in db.execute("SELECT Type, Tag FROM TypeTags"):
+            tags.setdefault(t, set()).add(tag)
+        for unit, dom, core in db.execute("SELECT UnitType, Domain, CoreClass FROM Units"):
+            if unit in own:
+                continue
+            have = tags.get(unit, set())
+            row = next((r for r in rows if r[0] == dom and r[1] == core and r[2] in have), None)
+            own[unit] = f"{dom}/COMMANDER" if "UNIT_CLASS_COMMAND" in have else f"{dom}/{core}/{row[2] if row else 'none'}"
+        for uu, base in db.execute("SELECT CivUniqueUnitType, ReplacesUnitType FROM UnitReplaces"):
+            bases.setdefault(uu, base)
+    if not own or not rows:
+        raise SystemExit("unit inventory: no unit types or no Unit_TransitionShadows rows (game patch?)")
+    classes = {u: own.get(bases[u], c) if u in bases else c for u, c in own.items()}
+    changed = sorted(f"{u[5:]} ({own[u]}) -> {bases[u][5:]} ({own[bases[u]]})" for u in bases
+                     if u in own and bases[u] in own and own[u] != own[bases[u]])
+    return classes, bases, changed
+
+
 # Negative controls (build_mod.py --disable-rule NAME, test builds only): a build without a rule, to show that
 # the rule's test fails without it (docs/testing.md, "A new check must fail once").
 DISABLE_RULES = {"2i": "unique units block their base units again", "6b": "no deep-ocean damage in the Antiquity world",
                  "6c": "land units cannot enter deep ocean in the Antiquity world (up to 0.6.0)",
                  "6d": "no landing, settling or meeting in the Distant Lands in the Antiquity world, and no AI Distant Lands rows (up to 0.7.0)",
                  "army": "units packed in a commander come back unpacked, in the capital, after a world transition (up to 0.6.0)",
+                 "shadowplot": "where no unit inventory decides, the unit step counts two shadows per unit of a unique type or its base type (up to 0.8.0)",
+                 "inventory": "the unit step does not use the unit inventory of the age end (only the shadow plan)",
+                 "cmdpromo": "a unique commander that the unit inventory makes again has no level, XP or promotions",
                  "meet": "no meeting flag at the Exploration Breakthrough", "civic-gate": "the 0.2.1 civic dead end",
                  "oldres": "kept resources of an earlier age have no effects and the first age's text (up to 0.4.0)",
                  "worldproj": "final projects can be built in every world age (up to 0.4.0)",
                  "achieve": "achievement projects have no once-per-game record and their triumphs read 'completed in this world' (up to 0.4.0)",
                  "religion": "religious units can be trained and are kept in every world age (up to 0.4.0)",
-                 "mastery": "a node above an unlock row's depth loses that row's modifier at a world transition (up to 0.5.1)"}
+                 "mastery": "a node above an unlock row's depth loses that row's modifier at a world transition (up to 0.5.1)",
+                 "dlccopy": "DLC content of the other ages is not copied into a world: a DLC civ's earlier units, trees and "
+                            "wonders are missing in the later worlds, its later content in the earlier ones (up to 0.8.0)",
+                 "worldsys": "effects of a world system count in every world age: the victory points of a tree node are given "
+                             "again at each world load, and treasure fleets are made in every world (up to 0.8.0)"}
 
 
 def disabled_rules(args) -> set:
@@ -2009,6 +2512,10 @@ PROBES = {
     "attach": [],
     # Negative control of ocean_cross_world.js: Shipbuilding does not give its deep-ocean protection (SQL only).
     "ocean_unprotected": [],
+    # Does the game load a script of the modinfo action ScenarioScripts, and which events reach it (a gameplay writer of
+    # the unit inventory, for multiplayer)? checks/ca-probe-scenario.js under ScenarioScripts and, as the parse control,
+    # under UIScripts. It only logs [CA-CHECK][PROBE] records; it changes no game state.
+    "scenarioscript": [],
 }
 
 # Rule 6d: the Exploration AI's Distant Lands rows, copied into the Antiquity world as the game defines them: the AI
@@ -2072,6 +2579,8 @@ def probe_modifiers(name: str) -> tuple[list[ET.Element], list[str], list[str]]:
         m = ET.Element(f"{g}Modifier", {"id": "CA_PROBE_GAME_UNLOCK", "collection": "COLLECTION_ALL_CITIES", "effect": "EFFECT_CITY_UNLOCK_PROJECT"})
         ET.SubElement(m, f"{g}Argument", {"name": "ProjectType"}).text = "PROJECT_SPHERICAL_EARTH"
         return [m], ["INSERT INTO GameModifiers (ModifierId) VALUES ('CA_PROBE_GAME_UNLOCK');"], [{"id": "CA_PROBE_GAME_UNLOCK"}]
+    if name == "scenarioscript":
+        return [], [], []  # a script and a modinfo group, added in main()
     if name == "ocean_unprotected":
         return [], ["DELETE FROM ProgressionTreeNodeUnlocks WHERE TargetKind = 'KIND_MODIFIER' AND TargetType = 'MOD_TECH_EX_NO_OCEAN_DAMAGE';"], []
     for mid, attrs, unit, extra, turn in PROBES[name]:
@@ -2157,8 +2666,9 @@ def dlc_sets(game: Path) -> list[tuple[str, list[Path]]]:
     return out
 
 
-def _dlc_set_problems(task: tuple) -> list[str]:
-    """One DLC set of check_dlc_sets (top level, so that a worker process can run it)."""
+def _dlc_set_problems(task: tuple) -> tuple[list[str], dict[str, int]]:
+    """One DLC set of check_dlc_sets (top level, so that a worker process can run it): the problems, and each tree
+    node's max depth with the mod (node_max_depths, for check_node_depths)."""
     game, world, modinfo, label, dlc_paths = task
     base = c.load_base_modules(game, include_dlc=False)
     mods = base + c.order_by_dependencies([c.parse_modinfo(p) for p in dlc_paths], {m.id for m in base})
@@ -2169,12 +2679,52 @@ def _dlc_set_problems(task: tuple) -> list[str]:
         for path in c.database_items(c.applicable_groups(ms, world, config)):
             sim.apply_file(path)
         issues = {(i.table, i.kind, i.detail, tuple(sorted((i.values or {}).items()))) for i in sim.issues}
-        return issues, fk_set(sim)
+        return issues, fk_set(sim), sim
 
-    i0, f0 = load(mods)
-    i1, f1 = load(mods + [c.parse_modinfo(modinfo)])
+    i0, f0, _ = load(mods)
+    i1, f1, sim = load(mods + [c.parse_modinfo(modinfo)])
     return ([f"{label}: {t} {k}: {d} {dict(v)}" for t, k, d, v in sorted(i1 - i0)]
-            + [f"{label}: {t} -> {p}: {dict(v)}" for t, p, v in sorted(f1 - f0)])
+            + [f"{label}: {t} -> {p}: {dict(v)}" for t, p, v in sorted(f1 - f0)]), node_max_depths(sim)
+
+
+def node_max_depths(sim) -> dict[str, int]:
+    """Each progression tree node's max depth: the highest UnlockDepth of its unlock rows (the schema has no column for
+    it; rule 2n reads it the same way). A node with no unlock row has depth 1. Repeatable nodes (Future Tech) are left
+    out. In game the CATCHUP records' max agreed with this (Iron Working: 2 in the Antiquity world with the Gauls DLC, 1
+    in the later worlds of 0.8.0; runs 20261206-220345-w3 and -w5)."""
+    out = {n: 1 for (n,) in sim.db.execute("SELECT ProgressionTreeNodeType FROM ProgressionTreeNodes WHERE NOT Repeatable")}
+    for n, d in sim.db.execute("SELECT ProgressionTreeNodeType, MAX(UnlockDepth) FROM ProgressionTreeNodeUnlocks GROUP BY 1"):
+        if n in out:
+            out[n] = max(1, int(d))
+    return out
+
+
+# (DLC set label, world) -> node -> max depth, with the mod: filled by check_dlc_sets for check_node_depths.
+DLC_SET_DEPTHS: dict[tuple[str, str], dict[str, int]] = {}
+
+
+def check_node_depths(worlds: list[str], sets: list[tuple[str, list[Path]]]) -> tuple[int, list[tuple[str, str]], list[str]]:
+    """No progression tree node may have a lower max depth in a later world than in an earlier one, in any DLC set of
+    check_dlc_sets. At a world load the engine resets a node whose depth is above the new world's max depth to depth 0
+    (the Gauls DLC adds Iron Working's only depth-2 row, WONDER_VIX, to the Antiquity world; up to 0.8.0 the later worlds
+    had max depth 1, and every civ that had mastered Iron Working lost the node at the Exploration load: runs
+    20261206-220345-w3 and -w5). Returns the number of (set, node, pair of worlds) compared (a control), the problems,
+    and every difference between worlds (higher too), for the report."""
+    order = [w for w in AGES if w in worlds]
+    compared, problems, diffs = 0, [], []
+    for label, _ in sets:
+        depth = {w: DLC_SET_DEPTHS.get((label, w), {}) for w in order}
+        for i, early in enumerate(order):
+            for late in order[i + 1:]:
+                for n in sorted(set(depth[early]) & set(depth[late])):
+                    compared += 1
+                    a, b = depth[early][n], depth[late][n]
+                    if a != b:
+                        diffs.append(f"{label}: {n}: max depth {a} in {NAME[early]}, {b} in {NAME[late]}")
+                        if b < a:
+                            problems.append((late, f"{label}: {n}: max depth {a} in {NAME[early]}, only {b} in {NAME[late]} "
+                                                   "(a civ with the higher depth loses the node at the load)"))
+    return compared, problems, diffs
 
 
 def check_dlc_sets(game: Path, worlds: list[str], sets: list[tuple[str, list[Path]]]) -> dict[str, tuple[int, list[str]]]:
@@ -2189,6 +2739,9 @@ def check_dlc_sets(game: Path, worlds: list[str], sets: list[tuple[str, list[Pat
     tasks = [(game, w, modinfo, label, paths) for w in worlds for label, paths in sets]
     with ProcessPoolExecutor(max_workers=max(1, min(len(tasks), (os.cpu_count() or 2) - 1, 16))) as pool:
         results = list(pool.map(_dlc_set_problems, tasks))
+    for t, (_, depths) in zip(tasks, results):
+        DLC_SET_DEPTHS[(t[3], t[1])] = depths
+    results = [r for r, _ in results]
     base, mod = c.load_base_modules(game, include_dlc=False), c.parse_modinfo(modinfo)
     config = {f"Game/{CATCHUP_KEY}": "CA_CATCHUP_100"}
     out = {}
@@ -2198,9 +2751,254 @@ def check_dlc_sets(game: Path, worlds: list[str], sets: list[tuple[str, list[Pat
     return out
 
 
+def check_dlc_scope(builds: list[WorldBuild], sets: list[tuple[str, list[Path]]]) -> dict[str, tuple[int, int, list[str]]]:
+    """The mod's DLC groups that each DLC set loads, from the built modinfo (no database load). A DLC group of the mod
+    (a gate's copies, or the catch-up of its trees in each option value) must apply exactly when every module of its
+    gate is in the set, and exactly when the DLC groups it was copied from apply in their own age with that set: so a
+    game sees a DLC's content of another age when, and only when, it sees that content in the DLC's own age. Every group
+    of the mod with a ModInUse criterion must be one of these. Returns per world the number of (set, group, option
+    value) states seen on and off (a control: a check that saw no group on, or none off, proves nothing) and the
+    problems."""
+    game = builds[0].game
+    mod = c.parse_modinfo(OUT / f"{MOD_ID}.modinfo")
+    base = c.load_base_modules(game, include_dlc=False)
+    parsed = {p: c.parse_modinfo(p) for _, paths in sets for p in paths}
+    expected = {}  # world -> {group id: (gate, option value or None, sources)}
+    for b in builds:
+        exp = {f"ca-{b.w}-{dlc_gate_id(gate)}": (gate, None, b.dlc_sources.get(gate, set()))
+               for gate in set(b.dlc_items) | set(b.dlc_text_items)}
+        exp.update({f"ca-{b.w}-catchup-{CATCHUP[value]}-{dlc_gate_id(gate)}": (gate, value, b.dlc_sources.get(gate, set()))
+                    for value, gate in b.catchup_dlc_items})
+        exp.update({f"ca-{b.w}-mastery-{dlc_gate_id(gate)}": (gate, None, b.dlc_sources.get(gate, set()))
+                    for gate in b.mastery_dlc_items})
+        expected[b.world] = exp
+    out = {b.world: [0, 0, []] for b in builds}
+    known = {gid for exp in expected.values() for gid in exp}
+    group_ids = {g.id for g in mod.groups}
+    first = builds[0].world
+    for g in mod.groups:
+        if any(t == "ModInUse" for t, _ in mod.criteria.get(g.criteria, (False, []))[1]) and g.id not in known:
+            out[first][2].append(f"group {g.id}: a ModInUse criterion, but not a DLC gate of the build")
+    for b in builds:
+        for gid, (gate, _, sources) in expected[b.world].items():
+            if gid not in group_ids:
+                out[b.world][2].append(f"{gid}: not in the modinfo")
+            if not sources:
+                out[b.world][2].append(f"{gid}: no DLC group copied into it")
+    for label, paths in sets:
+        dl = c.order_by_dependencies([parsed[p] for p in paths], {m.id for m in base})
+        ids = {m.id for m in dl}
+        own_age = {a: {(m.id, g.id) for m, g in c.applicable_groups(base + dl, a)} for a in AGES}
+        for b in builds:
+            for value in [None, *CATCHUP]:
+                config = {f"Game/{CATCHUP_KEY}": value} if value else {}
+                on = {g.id for m, g in c.applicable_groups(base + dl + [mod], b.world, config) if m is mod}
+                for gid, (gate, gvalue, sources) in expected[b.world].items():
+                    want = set(gate) <= ids and gvalue in (None, value)
+                    out[b.world][0 if gid in on else 1] += 1
+                    if (gid in on) != want:
+                        out[b.world][2].append(f"{label}, option {value}: {gid} {'applies' if gid in on else 'does not apply'} "
+                                               f"(gate {', '.join(gate)})")
+                    src = {(m_id, g_id) in own_age[age] for age, m_id, g_id in sources}
+                    if value is None and src and src != {set(gate) <= ids}:
+                        out[b.world][2].append(f"{label}: {gid}: its DLC groups {'apply' if True in src else 'do not apply'} in "
+                                               f"their own age{' (not all)' if len(src) > 1 else ''}, the copy "
+                                               f"{'does' if set(gate) <= ids else 'does not'}")
+    for w, (n_on, n_off, problems) in out.items():
+        if expected[w] and (not n_on or not n_off):
+            problems.insert(0, f"control: DLC groups seen on {n_on} times, off {n_off} times (the check saw no change)")
+    return {w: tuple(v) for w, v in out.items()}
+
+
+# The tables of a DLC's content whose rows check_dlc_own_rows compares, as one text per row ('>' and '@' separate the
+# values; a row is the DLC's when one value is one of its own names, dlc_own_names). Not compared as tables: Modifiers
+# and RequirementSets of GameEffects files (the offline database has only their ids; their definitions, with arguments
+# and requirements, are compared as "Modifier definitions" and "RequirementSet definitions") and text (not in the
+# database; compared as "Text" from the UpdateText files that load).
+OWN_ROW_QUERIES = {
+    "Units": "SELECT UnitType FROM Units",
+    "Constructibles": "SELECT ConstructibleType FROM Constructibles",
+    "ProgressionTreeNodes": "SELECT ProgressionTreeNodeType FROM ProgressionTreeNodes",
+    "ProgressionTreeNodeUnlocks": "SELECT ProgressionTreeNodeType || '>' || TargetType || '@' || UnlockDepth FROM ProgressionTreeNodeUnlocks",
+    "UnitReplaces": "SELECT CivUniqueUnitType || '>' || ReplacesUnitType FROM UnitReplaces",
+    "TraitModifiers": "SELECT TraitType || '>' || ModifierId FROM TraitModifiers",
+    "Unit_TransitionRetains": "SELECT UnitType FROM Unit_TransitionRetains",
+    "TypeTags": "SELECT Type || '>' || Tag FROM TypeTags",
+    "Requirements": "SELECT RequirementId || '>' || RequirementType FROM Requirements",
+    "RequirementArguments": "SELECT RequirementId || '>' || Name || '>' || Value FROM RequirementArguments",
+    "RequirementSetRequirements": "SELECT RequirementSetId || '>' || RequirementId FROM RequirementSetRequirements",
+}
+# Id columns whose values in a DLC's own Database files are its own names (besides Types).
+OWN_ID_COLUMNS = {"Types": "Type", "Modifiers": "ModifierId", "Requirements": "RequirementId", "RequirementSets": "RequirementSetId"}
+
+
+def dlc_own_names(mod) -> set[str]:
+    """A DLC module's own names: the Types, modifier, requirement and requirement-set ids that its own database files
+    define (XML; its SQL files define none on 1.5.1.41), and the tags of its English text."""
+    out = set()
+    for grp in mod.groups:
+        for tag, paths in grp.actions:
+            for item in paths if tag in ("UpdateDatabase", "UpdateText") else []:
+                f = mod.folder / item
+                if f.suffix.lower() != ".xml" or not f.exists():
+                    continue
+                if tag == "UpdateText":
+                    root = english_text(mod, item)
+                    out |= {el.get("Tag") for el in root.iter() if el.get("Tag")} if root is not None else set()
+                    continue
+                root = ET.parse(f).getroot()
+                if c.strip_ns(root.tag) == "GameEffects":
+                    out |= {el.get("id") for el in root if el.get("id")}
+                    continue
+                for tbl in root:
+                    col = OWN_ID_COLUMNS.get(c.strip_ns(tbl.tag))
+                    if col:
+                        out |= {op.get(col) or (op.findtext(col) or "").strip() for op in tbl} - {""}
+    return out
+
+
+_DEFS_CACHE: dict[str, dict[str, str]] = {}
+_TEXT_CACHE: dict[str, set[str]] = {}
+
+
+def _definitions(path: str) -> dict[str, str]:
+    """id -> a hash of the definition (arguments, requirements, strings) of each effect of a GameEffects file."""
+    if path not in _DEFS_CACHE:
+        root = ET.parse(path).getroot()
+        for el in root.iter():  # layout (indentation, the text after an element) is not part of a definition
+            el.tail = None
+            el.text = (el.text or "").strip() or None
+        _DEFS_CACHE[path] = {el.get("id"): hashlib.sha1(ET.tostring(el)).hexdigest()[:12] for el in root if el.get("id")}
+    return _DEFS_CACHE[path]
+
+
+def _text_tags(mods, world: str, config: dict) -> set[str]:
+    """The English text tags that load in this world with these modules (the mod's copies included)."""
+    tags = set()
+    for m, g in c.applicable_groups(mods, world, config):
+        for tag, paths in g.actions:
+            for item in paths if tag == "UpdateText" else []:
+                key = str(m.folder / item)
+                if key not in _TEXT_CACHE:
+                    if m.id == MOD_ID:
+                        f = m.folder / item
+                        root = ET.parse(f).getroot() if f.exists() else None
+                    else:
+                        root = english_text(m, item)
+                    _TEXT_CACHE[key] = {el.get("Tag") for el in root.iter() if el.get("Tag")} if root is not None else set()
+                tags |= _TEXT_CACHE[key]
+    return tags
+
+
+def _own_rows(task: tuple) -> tuple[dict, dict, list]:
+    """The rows of one world and DLC set that check_dlc_own_rows compares, without and with the mod, as {kind: set of
+    texts} (only the rows that name one of `names`), and the dropped copy keys of `drops` that are missing with the mod
+    (top level, for a worker process)."""
+    game, world, modinfo, dlc_paths, names, drops = task
+    base = c.load_base_modules(game, include_dlc=False)
+    mods = base + c.order_by_dependencies([c.parse_modinfo(p) for p in dlc_paths], {m.id for m in base})
+    config = {f"Game/{CATCHUP_KEY}": "CA_CATCHUP_100"}
+    mine = lambda rows: {r for r in rows if names & set(re.split(r"[>@]", str(r)))}
+
+    def load(ms):
+        sim = c.Simulator(game)
+        for path in c.database_items(c.applicable_groups(ms, world, config)):
+            sim.apply_file(path)
+        rows = {t: mine(r[0] for r in sim.db.execute(q)) for t, q in OWN_ROW_QUERIES.items()}
+        rows["Modifier definitions"] = {f"{i}>{_definitions(f).get(i)}" for i, f in sim.modifiers.items() if i in names}
+        rows["RequirementSet definitions"] = {f"{i}>{_definitions(f).get(i)}" for i, f in sim.requirement_sets.items() if i in names}
+        rows["Text"] = _text_tags(ms, world, config) & names
+        return sim, rows
+
+    _, without = load(mods)
+    sim, with_mod = load(mods + [c.parse_modinfo(modinfo)])
+    missing = []
+    text = with_mod["Text"] | (_text_tags(mods + [c.parse_modinfo(modinfo)], world, config) if drops else set())
+    for kind, table, key in drops:
+        if kind == "text":
+            ok = key in text
+        elif kind == "effect":
+            ok = key in (sim.modifiers if table == "Modifier" else sim.requirement_sets)
+        else:
+            values = dict(key)
+            pk = [r[1] for r in sim.db.execute(f'PRAGMA table_info("{table}")') if r[5]]
+            cols = pk if pk and all(k in values for k in pk) else list(values)
+            ok = sim.db.execute(f'SELECT 1 FROM "{table}" WHERE ' + " AND ".join(f'"{k}" IS ?' for k in cols),
+                                [values[k] for k in cols]).fetchone() is not None
+        if not ok:
+            missing.append((kind, table, key))
+    return without, with_mod, missing
+
+
+def dlc_closure(ids, all_paths: list[Path]) -> list[Path]:
+    """The modinfo paths of these DLC modules and the DLC they depend on."""
+    dlc = {p: c.parse_modinfo(p) for p in all_paths}
+    by_id = {m.id: m for m in dlc.values()}
+    want, todo = set(), list(ids)
+    while todo:
+        x = todo.pop()
+        if x not in want and x in by_id:
+            want.add(x)
+            todo += by_id[x].dependencies
+    return [p for p in all_paths if dlc[p].id in want]
+
+
+def check_dlc_own_rows(builds: list[WorldBuild], sets: list[tuple[str, list[Path]]]) -> dict[str, tuple[int, int, list[str]]]:
+    """For each DLC gate of the copies, in each world, with only the gate's DLC (and the DLC they depend on) against all
+    DLC:
+    1. The rows that the mod adds and that name the DLC's own names (dlc_own_names) are the same: the tables of
+       OWN_ROW_QUERIES, the definitions of its game effects (arguments and requirements) and its English text. This
+       finds copies that load only with more DLC.
+    2. Each key that the build left out of the gate's copies because the world already had it (dlc_dropped: a row, a
+       modifier or requirement set, a text tag) is there with only the gate's DLC. Point 1 cannot see this: with all DLC
+       the other DLC's own row is there, without it the row is missing with and without the mod.
+    check_dlc_sets cannot see a missing row. Rows that the game's own data has only with more DLC (a pair of DLC) are
+    left out of point 1: the measure is what the mod adds. Returns per world the number of rows of point 1 with only
+    the gate's DLC and the number of keys of point 2 (controls: none of point 1 means the check compared nothing), and
+    the problems."""
+    from concurrent.futures import ProcessPoolExecutor
+    game = builds[0].game
+    modinfo = OUT / f"{MOD_ID}.modinfo"
+    all_paths = dict(sets)["all DLC"]
+    dlc = {m.id: m for m in (c.parse_modinfo(p) for p in all_paths)}
+    gates = sorted({g for b in builds for g in b.dlc_sources})
+    own = {g: set().union(*(dlc_own_names(dlc[m]) for m in g)) for g in gates}
+    every = set().union(*own.values()) if own else set()
+    worlds = [b.world for b in builds]
+    drops = {(b.world, g): sorted(set(v), key=repr) for b in builds for g, v in b.dlc_dropped.items()}
+    tasks = [(game, w, modinfo, all_paths, every, []) for w in worlds]
+    tasks += [(game, w, modinfo, dlc_closure(g, all_paths), own[g], drops.get((w, g), [])) for g in gates for w in worlds]
+    with ProcessPoolExecutor(max_workers=max(1, min(len(tasks), (os.cpu_count() or 2) - 1, 16))) as pool:
+        results = list(pool.map(_own_rows, tasks))
+    full = {w: r[:2] for w, r in zip(worlds, results)}
+    out = {w: [0, 0, []] for w in worlds}
+    by_kind = {w: Counter() for w in worlds}
+    for (_, w, _, _, names, dropped), (part_base, part_mod, missing), g in zip(
+            tasks[len(worlds):], results[len(worlds):], [g for g in gates for _ in worlds]):
+        full_base, full_mod = full[w]
+        label = f"only {'+'.join(g)}"
+        for kind in part_mod:
+            added_full = {r for r in full_mod[kind] - full_base[kind] if names & set(re.split(r"[>@]", r))}
+            added_part = part_mod[kind] - part_base[kind]
+            out[w][0] += len(added_part)
+            by_kind[w][kind] += len(added_part)
+            lost = sorted(added_full - added_part)
+            if lost:
+                out[w][2].append(f"{label}: {kind}: {len(lost)} rows that the mod adds with all DLC are missing: {lost[:6]}")
+        out[w][1] += len(dropped)
+        if missing:
+            out[w][2].append(f"{label}: {len(missing)} keys that the copies left out (the world had them) are missing with "
+                             f"only this DLC: {[(k, t, x if k != 'row' else dict(x)) for k, t, x in missing[:4]]}")
+    for w in worlds:
+        if gates and not out[w][0]:
+            out[w][2].insert(0, "control: the mod adds no row of a DLC's own names in any only-DLC set (the check compared nothing)")
+        print(f"DLC own rows, world {SHORT[w]}, with a DLC alone, per kind: {dict(sorted(by_kind[w].items()))}")
+    return {w: tuple(v) for w, v in out.items()}
+
+
 def prune_dangling(b: WorldBuild, violations) -> int:
     removed = 0
-    for item in b.items:
+    for item in b.all_items():
         path = OUT / item
         if path.suffix.lower() != ".xml":
             continue
@@ -2294,26 +3092,52 @@ def main() -> None:
     print("final projects, with their world age (rule 2k): " + ", ".join(
         f"{p[8:]} ({i['why']})" for p, i in projects.items() if i["final"]))
     print("achievement projects, once per game (rule 2l): " + ", ".join(p[8:] for p, i in projects.items() if not i["final"]))
+    inventory, inventory_bases, inventory_changed = inventory_classes(dlc_sims)
+    print("unit inventory: unique units of another class than the base type they replace (counted as the base's class): "
+          + ("; ".join(inventory_changed) or "none"))
     religion = religious_units(dlc_sims)
     print("religious units, only in their world age (rule 2m): " + ", ".join(
         f"{u[5:]} ({'/'.join(NAME[a] for a in AGES if a in ages)})" for u, ages in religion.items()))
+    treasure_units = {t for s in dlc_sims.values() for (t,) in s.db.execute(
+        "SELECT Type FROM TypeTags WHERE Tag = ?", (WORLD_SYSTEM_TREASURE_TAG,))}
+    if not treasure_units:
+        raise SystemExit(f"rule 2p: no unit has the tag {WORLD_SYSTEM_TREASURE_TAG} in the game data (a game patch?)")
+    node_ages = node_native_ages(dlc_sims)
     for b in builds:
+        b.treasure_units = treasure_units
         b.kept_resources = kept[b.world]
         b.project_groups = projects
         b.religious_units = religion
+        b.inventory_units = sorted(inventory)
         b.starters = starters
         b.civ_content = civ_content
         b.replace_gaps = gaps
         b.policy_unlocks = pol_unlocks
         b.civ_abilities = (abil_defs, abil_sql)
         b.cross_upgrades = upgrades
+        b.native = dlc_sims[b.world]  # the world's own data (base game and DLC), not changed by the copies
         world = b.world
         groups = other_age_groups(base_mods, world)
-        b.copy_content(groups)
-        b.copy_text(groups, all_mods)
+        b.copy_content(groups, all_mods)
+        # Then the DLC's content of the other ages, each file only with its DLC (dlc_gate). Negative control (test build):
+        # --disable-rule dlccopy leaves them out, as up to 0.8.0.
+        base_keys = {(m.id, g.id) for _, m, g in groups}
+        dlc_groups = [] if "dlccopy" in disabled_rules(args) else [
+            t for t in other_age_groups(all_mods, world) if (t[1].id, t[2].id) not in base_keys]
+        b.copy_content(dlc_groups, all_mods)
+        b.copy_text(groups + dlc_groups, all_mods)
         if b.world == "AGE_ANTIQUITY" and "6d" not in disabled_rules(args):
             b.distant_ai_rows = distant_ai_rows(game)
         sql, defs = b.rules()
+        if b.world_system:  # rule 2p, treasure fleets (WorldBuild.copy_file changed the copied definitions)
+            by_age = Counter(age for _, _, age, _ in b.world_system)
+            sql += ("\n-- 2p. Effects of a world system count only in their own world age: the treasure-fleet effects of the "
+                    + ", ".join(f"{NAME[a]} data ({n})" for a, n in sorted(by_age.items()))
+                    + "\n--     copied into this world have the owner requirement 'the world age is the age of their data'.\n")
+        if b.dlc_items or b.dlc_text_items:  # rule 2o's marker (its rows are the DLC groups of the modinfo, not this file)
+            sql += ("\n-- 2o. The DLC's content of the other ages is in this world too, each copy only with its DLC (dlc_gate): "
+                    f"{len(set(b.dlc_items) | set(b.dlc_text_items))} DLC groups\n--     of the modinfo; their catch-up and "
+                    "rule 2n rows are in files of those groups.\n")
         check_rule_proofs(sql, b.w)
         if args.probe:
             probe_defs, probe_sql, probe_units = probe_modifiers(args.probe)
@@ -2321,13 +3145,26 @@ def main() -> None:
             sql += f"\n-- PROBE {args.probe} (test build only).\n" + "\n".join(probe_sql) + "\n"
         (OUT / "data" / b.w).mkdir(parents=True, exist_ok=True)
         (OUT / "data" / b.w / "continuous-ages-rules.sql").write_text(sql, encoding="utf-8")
-        catchup_defs, catchup_sql, b.catchup_nodes = b.catchup(set(b.info["tech"]["removed_repeatable"])
-                                                               | set(b.info["civic"]["removed_repeatable"]))
+        catchup_defs, catchup_sql, b.catchup_nodes, catchup_dlc = b.catchup(set(b.info["tech"]["removed_repeatable"])
+                                                                            | set(b.info["civic"]["removed_repeatable"]))
         defs += catchup_defs
         b.catchup_items = {}
         for value, text in catchup_sql.items():
             b.catchup_items[value] = f"data/{b.w}/continuous-ages-catchup-{CATCHUP[value]}.sql"
             (OUT / b.catchup_items[value]).write_text(text, encoding="utf-8")
+        # The catch-up of copied DLC trees: definitions in the DLC gate's own group, attachments per option value
+        # in a group that also needs the DLC (modinfo_xml).
+        b.catchup_dlc_items = {}
+        for gate, (gate_defs, gate_sql) in catchup_dlc.items():
+            check_xrefs(game, gate_defs, b.w)
+            item = f"data/{b.w}/continuous-ages-catchup-{dlc_gate_id(gate)}.xml"
+            root = ET.Element("{GameEffects}GameEffects")
+            root.extend(gate_defs)
+            write_xml(root, OUT / item)
+            b.dlc_items[gate].append(item)
+            for value, text in gate_sql.items():
+                b.catchup_dlc_items[(value, gate)] = f"data/{b.w}/continuous-ages-catchup-{CATCHUP[value]}-{dlc_gate_id(gate)}.sql"
+                (OUT / b.catchup_dlc_items[(value, gate)]).write_text(text, encoding="utf-8")
         check_xrefs(game, defs, b.w)
         b.defs = defs  # rule 2n adds its copies below, after a first load of the built world
         write_xml(b.effects_xml(defs), OUT / "data" / b.w / "continuous-ages-effects.xml")
@@ -2344,10 +3181,30 @@ def main() -> None:
         if marker not in script:
             raise SystemExit("--disable-rule army: the marker CA_REPACK_ARMIES is not in the transition script")
         script = script.replace(marker, "var g_caRepackArmies = false; // CA_REPACK_ARMIES")
+    # Negative controls of the unit step (test builds): its switch in the transition script is off.
+    for rule, switch in (("shadowplot", "g_caShadowPlot"), ("inventory", "g_caInventory"), ("cmdpromo", "g_caCmdPromo")):
+        marker = f"var {switch} = true; // CA_"
+        if rule in disabled_rules(args):
+            if script.count(marker) != 1:
+                raise SystemExit(f"--disable-rule {rule}: the switch {switch} is not in the transition script once")
+            script = script.replace(marker, f"var {switch} = false; // CA_")
+    # The unit inventory's classes, also of the types that a world does not define (inventory_classes).
+    for var, name, value in (("g_caInvClasses", "CA_INV_CLASSES", inventory), ("g_caInvBases", "CA_INV_BASES", inventory_bases)):
+        marker = f"var {var} = {{}}; // {name}"
+        if script.count(marker) != 1:
+            raise SystemExit(f"the transition script has no {name} line")
+        script = script.replace(marker, f"var {var} = {json.dumps(value, separators=(',', ':'))}; // {name}")
     (OUT / "scripts" / "age-transition-post-load.js").write_text(script, encoding="utf-8")
     (OUT / "ui").mkdir(parents=True, exist_ok=True)
     for f in ("ca-civ-age.js", "ca-tree-layout.js"):
         shutil.copyfile(Path(__file__).parent / "ui" / f, OUT / "ui" / f)
+    if not args.checks:
+        # The scenarios' test hooks (CA_TEST_HOOK_BEGIN ... END in ui/ca-civ-age.js) are not in the player's build.
+        ui_js = OUT / "ui" / "ca-civ-age.js"
+        text = re.sub(r"(?ms)^[ \t]*// CA_TEST_HOOK_BEGIN.*?^[ \t]*// CA_TEST_HOOK_END[^\n]*\n", "", ui_js.read_text(encoding="utf-8"))
+        if "TestExtra" in text or "CA_TEST_HOOK" in text:
+            raise SystemExit("ui/ca-civ-age.js: a test hook is left in a build without --checks")
+        ui_js.write_text(text, encoding="utf-8")
     if args.checks:
         for f in ("ca-checks.js", "ca-automation.js", "ca-ui-test.js", "ca-live.js"):
             shutil.copyfile(Path(__file__).parent / "checks" / f, OUT / "ui" / f)
@@ -2372,6 +3229,17 @@ def main() -> None:
         checks_js.write_text(text, encoding="utf-8")
     (OUT / f"{MOD_ID}.modinfo").write_text(control_modinfo_xml(args.age_points) if args.control else
                                             modinfo_xml(builds, args.checks, args.fast_test, game), encoding="utf-8")
+    if args.probe == "scenarioscript":
+        # Probe build only (--package refuses --probe): the probe script under ScenarioScripts and UIScripts.
+        shutil.copyfile(Path(__file__).parent / "checks" / "ca-probe-scenario.js", OUT / "scripts" / "ca-probe-scenario.js")
+        info = (OUT / f"{MOD_ID}.modinfo").read_text(encoding="utf-8")
+        group = ('\t\t<ActionGroup id="ca-probe-scenarioscript" scope="game" criteria="always">\n\t\t\t<Actions>\n'
+                 '\t\t\t\t<ScenarioScripts>\n\t\t\t\t\t<Item>scripts/ca-probe-scenario.js</Item>\n\t\t\t\t</ScenarioScripts>\n'
+                 '\t\t\t\t<UIScripts>\n\t\t\t\t\t<Item>scripts/ca-probe-scenario.js</Item>\n\t\t\t\t</UIScripts>\n'
+                 '\t\t\t</Actions>\n\t\t</ActionGroup>\n')
+        if info.count("\t</ActionGroups>") != 1:
+            raise SystemExit("--probe scenarioscript: the modinfo has no single </ActionGroups>")
+        (OUT / f"{MOD_ID}.modinfo").write_text(info.replace("\t</ActionGroups>", group + "\t</ActionGroups>"), encoding="utf-8")
 
     # Rule 2n works on each world's final unlock table (the base game, the DLC, the content of the other ages and the
     # rules above): a first load of the built world gives it, and the rule's rows and copies are added to its files.
@@ -2380,7 +3248,24 @@ def main() -> None:
         b.mastery = []
         if args.control:
             continue
-        lines, new_defs, b.mastery = mastery_split_rule(validate(game, b.world), b.w, mastery_off)
+        gate_of = {n: gate for gate, ns in b.dlc_nodes.items() for n in ns}
+        loaded = validate(game, b.world)
+        lines, new_defs, b.mastery, per_gate = mastery_split_rule(loaded, b.w, mastery_off, gate_of)
+        # Rule 2p on the same unlock table: the victory point rows of the trees (rule 2n leaves them: grants).
+        ws_lines, ws_defs, b.world_rows = world_system_rule(loaded, b.w, "worldsys" in disabled_rules(args), node_ages, gate_of)
+        lines, new_defs = lines + ws_lines, new_defs + ws_defs
+        # Rule 2n for the nodes of copied DLC trees: in a group that loads only with the DLC (modinfo_xml), so that a
+        # game without it has no copy that names the DLC's nodes.
+        for gate, (gate_lines, gate_defs) in per_gate.items():
+            gate_sql = "\n".join(gate_lines) + "\n"
+            check_rule_proofs(gate_sql, b.w)
+            check_xrefs(game, gate_defs, b.w)
+            stem = f"data/{b.w}/continuous-ages-mastery-{dlc_gate_id(gate)}"
+            root = ET.Element("{GameEffects}GameEffects")
+            root.extend(gate_defs)
+            write_xml(root, OUT / f"{stem}.xml")
+            (OUT / f"{stem}.sql").write_text(gate_sql, encoding="utf-8")
+            b.mastery_dlc_items[gate] = [f"{stem}.xml", f"{stem}.sql"]
         sql = "\n".join(lines) + "\n"
         check_rule_proofs(sql, b.w)
         rules_file = OUT / "data" / b.w / "continuous-ages-rules.sql"
@@ -2389,9 +3274,15 @@ def main() -> None:
             b.defs = b.defs + new_defs
             check_xrefs(game, b.defs, b.w)
             write_xml(b.effects_xml(b.defs), OUT / "data" / b.w / "continuous-ages-effects.xml")
+    if any(b.mastery_dlc_items for b in builds):  # the modinfo names the DLC groups of rule 2n
+        (OUT / f"{MOD_ID}.modinfo").write_text(modinfo_xml(builds, args.checks, args.fast_test, game), encoding="utf-8")
     print("unlock rows below their node's highest depth (rule 2n): " + "; ".join(
         f"{b.w} {dict(Counter(e['kind'] if e['high'] or e['kind'] in ('once', 'text', 'carried') else 'not kept (negative control)' for e in b.mastery))}"
         for b in builds))
+    print("effects of a world system, only in their own world age (rule 2p): " + "; ".join(
+        f"{b.w} victory point rows {sum(1 for e in b.world_rows if e['copy'])} of {len(b.world_rows)}"
+        f" (by node age {dict(Counter(SHORT[e['age']] for e in b.world_rows if e['age']))}), treasure-fleet effects "
+        f"{len(b.world_system)}" for b in builds if not args.control))
     if not args.control:  # the modinfo names the file: it is written also when it has no row (the negative control)
         icons_text, aliases, copies = mastery_icons_xml(game, builds)
         (OUT / MASTERY_ICONS).parent.mkdir(parents=True, exist_ok=True)
@@ -2419,14 +3310,24 @@ def main() -> None:
             check = validate(game, b.world)
             new_fk = sorted(fk_set(check) - baseline_fk)
         if not args.control and not mastery_off:
-            check_mastery_rows(check, b.w, b.mastery)
+            check_mastery_rows(check, b.w, b.mastery, {(e["node"], e["copy"]): e["modifier"] for e in b.world_rows if e["copy"]})
+        # Rule 2p's check (victory point rows and treasure copies). A control build (--control: the base game) has no
+        # copies. The negative control (--disable-rule worldsys) must build: its problems are printed, not fatal.
+        ws_problems = [] if args.control else check_world_system_rows(check, b.world, b.world_rows, dlc_sims, treasure_units)
+        if ws_problems and "worldsys" in disabled_rules(args):
+            print(f"rule 2p check, world {b.w}, negative control (expected): {len(ws_problems)} problems, for example {ws_problems[:3]}")
+        elif ws_problems:
+            raise SystemExit(f"world {b.w}, rule 2p: effects of a world system that count outside their own world age: {ws_problems}")
         trees = check.db.execute("SELECT ProgressionTree, COUNT(*) FROM ProgressionTreeNodes WHERE ProgressionTree "
                                  "IN ('TREE_TECHS_AQ','TREE_CIVICS_AQ_MAIN') GROUP BY ProgressionTree").fetchall()
         unclassified = sorted({t for _, t, k, _ in b.log["systems"] if k == "unclassified"})
         b.result = {"issues": len(check.issues), "new_fk": len(new_fk), "trees": trees, "unclassified": unclassified,
                     "issue_samples": [f"{i.kind}: {c.rel(Path(i.file))} {i.table}: {i.detail}" for i in check.issues[:10]],
                     "fk_samples": [f"{t} -> {p}: {dict(v)}" for t, p, v in new_fk[:10]]}
-        summary.append(f"  world {b.w}: files {len(b.items)}, text {len(b.text_items)}; validation: {len(check.issues)} load issues, "
+        dlc_files = len(b.all_items()) - len(b.items)
+        dlc_text = sum(len(v) for v in b.dlc_text_items.values())
+        summary.append(f"  world {b.w}: files {len(b.items)} + DLC {dlc_files} ({len(set(b.dlc_items) | set(b.dlc_text_items))} DLC groups), "
+                       f"text {len(b.text_items)} + DLC {dlc_text}; validation: {len(check.issues)} load issues, "
                        f"{len(new_fk)} new foreign-key violations; joined trees {trees}; unclassified tables: {unclassified or 'none'}")
     # A player who owns only some DLC: after the loop, so that the check sees the mod files as pruned above.
     dlc_results = check_dlc_sets(game, [b.world for b in builds], sets)
@@ -2438,14 +3339,40 @@ def main() -> None:
         summary.append(f"  world {b.w}: DLC sets (no DLC, all DLC, each DLC alone, linked pairs): {len(dlc_problems)} problems in "
                        f"{len(sets)} sets; {dlc_control} mod files load with no DLC")
         summary += [f"    DLC set problem: {p}" for p in dlc_problems[:10]]
+    # No node may lose depths at a world load, in any DLC set (the depths come from check_dlc_sets' loads). A control
+    # build (--control: the base game) is not checked.
+    depth_compared, depth_problems, depth_diffs = (0, [], []) if args.control else check_node_depths([b.world for b in builds], sets)
+    for b in builds:
+        b.result["depth_problems"] = [p for w, p in depth_problems if w == b.world]
+        b.result["depth_diffs"] = [d for d in depth_diffs if d.endswith(f"in {NAME[b.world]}")]
+    if not args.control and not depth_compared:
+        builds[-1].result["depth_problems"].insert(0, "control: no node compared between worlds (the check saw nothing)")
+    summary.append(f"  node max depths between worlds, {len(sets)} DLC sets: {depth_compared} compared, "
+                   f"{len(depth_problems)} lower in a later world, {len(depth_diffs)} different")
+    summary += [f"    node depth problem: {p}" for _, p in depth_problems[:10]]
+    # The DLC copies (dlc_gate): each DLC set loads exactly its gates, and a DLC alone keeps all of its copied rows. A
+    # control build (--control) has no copies in its modinfo.
+    scope = {} if args.control else check_dlc_scope(builds, sets)
+    own_rows = {} if args.control else check_dlc_own_rows(builds, sets)
+    for b in builds:
+        n_on, n_off, scope_problems = scope.get(b.world, (0, 0, []))
+        n_rows, n_drops, own_problems = own_rows.get(b.world, (0, 0, []))
+        b.result.update({"dlc_scope": (n_on, n_off), "dlc_own_rows": n_rows, "dlc_drops": n_drops,
+                         "dlc_copy_problems": scope_problems + own_problems})
+        summary.append(f"  world {b.w}: DLC copies: {len(scope_problems)} gate problems (group states on {n_on}, off {n_off}), "
+                       f"{len(own_problems)} own-row problems ({n_rows} rows of a DLC alone, {n_drops} keys left out of "
+                       "the copies)")
+        summary += [f"    DLC copy problem: {p}" for p in (scope_problems + own_problems)[:10]]
     write_report(builds)
     print(f"Built {OUT}")
     print("\n".join(summary))
     print("catch-up nodes per world: " + "; ".join(f"{b.w} {b.catchup_nodes}" for b in builds if b.catchup_nodes))
     if args.package:
-        bad = [b.w for b in builds if b.result["issues"] or b.result["new_fk"] or b.result["dlc_problems"]]
+        bad = [b.w for b in builds if b.result["issues"] or b.result["new_fk"] or b.result["dlc_problems"]
+               or b.result["dlc_copy_problems"] or b.result["depth_problems"]]
         if bad:
-            raise SystemExit(f"Not packaged: validation issues in world {', '.join(bad)} (see {BUILD_REPORT})")
+            raise SystemExit(f"Not packaged: validation, DLC-set, DLC-copy or node-depth problems in world {', '.join(bad)} "
+                             f"(see {BUILD_REPORT})")
         print(f"Packaged {package(game)}")
     if cache == "save":
         sys.stdout = tee.stream
@@ -2626,11 +3553,21 @@ def write_report(builds) -> None:
     for b in builds:
         r = b.result
         out += [f"## World age {NAME[b.world]}", "",
-                f"- Content files from other ages: {len(b.items)}; text files: {len(b.text_items)}",
+                f"- Content files from other ages: {len(b.items)} of the base game, {len(b.all_items()) - len(b.items)} of DLC "
+                f"(each loaded only with its DLC: {', '.join(dlc_gate_id(g) for g in b.dlc_items) or 'none'}); "
+                f"text files: {len(b.text_items)} + {sum(len(v) for v in b.dlc_text_items.values())} of DLC",
                 f"- Validation: {r['issues']} load issues, {r['new_fk']} new foreign-key violations",
                 f"- DLC sets (no DLC, all DLC, each DLC alone, linked pairs): {len(r['dlc_problems'])} problems in {r['dlc_sets']} sets; "
                 f"{r['dlc_control']} mod files load with no DLC",
                 *[f"  - {p}" for p in r["dlc_problems"][:20]],
+                f"- DLC copies (each DLC set loads exactly its gates; a DLC alone keeps its copied rows): "
+                f"{len(r['dlc_copy_problems'])} problems; group states seen on {r['dlc_scope'][0]}, off {r['dlc_scope'][1]}; "
+                f"{r['dlc_own_rows']} rows of a DLC alone compared; {r['dlc_drops']} keys left out of the copies checked",
+                *[f"  - {p}" for p in r["dlc_copy_problems"][:40]],
+                f"- Node max depths, lower here than in an earlier world (check_node_depths, every DLC set): "
+                f"{len(r['depth_problems'])}; different from an earlier world: {len(r['depth_diffs'])}",
+                *[f"  - {p}" for p in r["depth_problems"][:40]],
+                *[f"  - different: {p}" for p in r["depth_diffs"][:40]],
                 f"- Joined trees: {r['trees']}",
                 f"- Unclassified tables (not loaded; review): {', '.join(r['unclassified']) or 'none'}"]
         for system in ("tech", "civic"):
@@ -2665,7 +3602,9 @@ def write_report(builds) -> None:
         out += [f"- Issue: {s}" for s in r["issue_samples"]] + [f"- Broken reference: {s}" for s in r["fk_samples"]]
         for key, title in [("trait_rows", "Trait-modifier rows left out"), ("dropped_rows", "Rows whose key exists (kept the world's)"),
                            ("system_types", "System types left with their age"), ("dangling", "Rows pointing to content not loaded"),
-                           ("stripped", "Balance changes removed (Update/Delete/Replace)")]:
+                           ("stripped", "Balance changes removed (Update/Delete/Replace)"),
+                           ("dlc_deletes", "DLC changes to copied content of another age kept (rows deleted)"),
+                           ("dlc_left_out", "DLC files of other ages not copied")]:
             if b.counters[key]:
                 total = sum(b.counters[key].values())
                 out += ["", f"### {title} ({total})", ""] + [f"- {k}: {n}" for k, n in b.counters[key].most_common(25)]
