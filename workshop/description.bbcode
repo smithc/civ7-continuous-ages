@@ -40,15 +40,18 @@ Only a civ that still needs those techs and civics gains from it, so it helps ci
 [*][b]AI civ selection at age transition:[/b] Mirroring (default), or Current Civilization Persistence.
 [/list]
 
-[h2]New in 0.8.0[/h2]
+[h2]New in 0.9.0[/h2]
 [list]
-[*][b]The Distant Lands in the Antiquity age:[/b] your ships reach them from your Exploration Breakthrough, and you meet the civilizations there. Your land units can land and settle there once they can cross deep ocean (Shipbuilding mastered, or the Modern Breakthrough). Up to 0.7.0, units crossed the ocean but could not go ashore.
-[*][b]AI civilizations use the Exploration age's own rules for the Distant Lands,[/b] also in the Antiquity age. In the tests they settled there in the Antiquity age only in games with fast research; so they'll seek to expand across the oceans given enough time and research.
-[*]Treasure fleets, the Exploration legacy paths and victories still start with the world's Exploration age. All settlements founded in the Distant Lands earlier are kept at the age transition.
-[*]Tonga's Tehina can go ashore in the Distant Lands too, as it crosses deep ocean before any Breakthrough.
-[*][b]Games saved with 0.7.0 continue with 0.8.0.[/b] The change comes when the game loads.
-[*]Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.7.0).
-[*]Known problem, also in earlier versions: when your civilization changes at an age transition, a unique unit of the old civilization that is packed in a commander (for example a Medjay) is lost. Unpack such units before the transition.
+[*][b]Units that the game removes at an age transition come back,[/b] for example a unique unit packed in a commander, or a unique commander such as Rome's Legatus. The mod records your units at the age end and makes the missing ones again, with their own type when your civilization can still have them. Single player only.
+[*][b]A unique commander that comes back gets its level and experience back.[/b] Its promotions are given again on your first turn of the new age; AI players choose theirs again.
+[*][b]Fixed:[/b] a packed unique unit of your old civilization (for example a Medjay) is no longer lost when your civilization changes. You do not need to unpack such units before the transition.
+[*][b]No more extra units at a transition[/b] from the unique units of an earlier-age DLC civilization, or (in single player) of a legacy civilization.
+[*][b]DLC content of every age is in every age,[/b] each part only with its DLC. For example, the Mausoleum at Halicarnassus can be built in the Exploration age, and the Battersea Power Station before the Modern age, after your Modern Breakthrough and Electricity's mastery.
+[*][b]Fixed:[/b] with the Gauls DLC, a civilization that mastered Iron Working in the Antiquity age lost the tech at the Exploration transition.
+[*][b]Fixed:[/b] the victory points of a tech or civic count once, in the age of that tech or civic. Up to 0.8.0 each age transition gave them again (for example Literacy's science points three times by the Modern age). A tech or civic that you complete in a later age gives no victory points, as in the base game.
+[*][b]Treasure fleets are made only in the Exploration age:[/b] the effects of other ages that make them (for example the Inca's Qhapaq Nan) now need the Exploration age. The build of the mod checks this; no test game could show it. The gold of the Pirate Republic's Haven for each Treasure resource counts in every age.
+[*]Games saved with 0.8.0: the unit record starts at the end of the current age, and the changes to victory points and treasure fleets at the next age transition.
+[*]Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.8.0).
 [/list]
 
 [h2]Status[/h2]
@@ -56,10 +59,10 @@ Playable, in testing. Full AI games play through all three ages at all four game
 
 [h2]Compatibility[/h2]
 [list]
-[*]Version 0.8.0, built for Civilization VII 1.5.1.41, with the base game and DLC civilizations.
+[*]Version 0.9.0, built for Civilization VII 1.5.1.41, with the base game and DLC civilizations.
 [*][b]Affects saved games:[/b] enable it before you start a new game. You can update the mod during a game from version 0.2.1.
 [*]Replaces the game's age transition script. Other mods that change that script will conflict.
-[*]Single player. Multiplayer is not tested.
+[*]Single player. Multiplayer is not tested; there the units are not recorded at the age end, so some units that the game removes do not come back.
 [/list]
 
 [h2]More information[/h2]

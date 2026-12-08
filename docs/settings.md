@@ -35,7 +35,8 @@ The base game's option **Age Transition Impact** has two values:
   Age Transition."
 - **Regroup**: "Reset your empire, units, and relationships more aggressively on Age Transition."
 
-With the mod, the unit steps of the transition are the same for both values: every unit is kept (except religious units at the Modern load, rule 2m), and
+With the mod, the unit steps of the transition are the same for both values: every unit is kept (except great people
+and Plague Physicians, as in the base game, and religious units at the Modern load, rule 2m), and
 the steps that Regroup adds for units (commanders moved to cities, free defenders) are not used. The
 mod's other no-reset steps (no city becomes a town, no gold or influence cap, old resources stay)
 also apply to both. Both values passed the full three-age test.
@@ -67,7 +68,7 @@ When the world enters a new age, every tech and civic of the earlier ages costs 
 its cost with +50%, and half with +100%. The tech and civic trees show the lower cost. Masteries get
 the same discount. The Breakthroughs into the world age (the tech and the civic) count as part of
 the age before, so in the Exploration world they get the bonus too. The bonus includes the
-civ-specific civic trees of the earlier ages.
+civ-specific civic trees of the earlier ages, also those of DLC civs (since version 0.9.0).
 
 | World age | Nodes with the bonus |
 | --- | --- |
@@ -81,7 +82,8 @@ civs get it too. The option works against the snowball goal, so it is off by def
 
 How it works: game modifiers with `EFFECT_PLAYER_ADJUST_PROGRESSION_TREE_EFFICIENCY` (the effect of
 the base game's System of Ideas policy) for every major player. The mod loads them only for the
-chosen value (a `ConfigurationValueMatches` load condition).
+chosen value (a `ConfigurationValueMatches` load condition). The modifiers for a DLC civ's tree load only
+with that DLC as well (`ModInUse`).
 
 **Tested** (AI games, `CATCHUP` records of each civ's node costs, last Antiquity turn against the
 first Exploration turn):
@@ -95,7 +97,8 @@ The game loaded the option's rules only in the Exploration and Modern worlds and
 value. A full three-age game with +100% (seed 777, run 20261025-165729) passed all the
 standard checks. The option shows in the game setup's advanced options, below Age Transition Impact (checked by hand).
 The costs in the Modern world, of civ-specific civic trees and of the civic Breakthroughs (new in
-version 0.3.0) were not measured.
+version 0.3.0) were not measured. The test report has a line for the DLC civ trees; the Catch-up run
+of the 0.9.0 candidate had no sample of such a node (20261206-234359-w2).
 
 ## Game speed
 
@@ -123,4 +126,6 @@ map's own step removed rural districts. Whole-game coverage here is for Continen
 - **Difficulty, legacy paths, victories, crises, disasters:** unchanged by the mod, not tested
   separately.
 - **Single age game:** not tested; the mod is meant for full games.
-- **Multiplayer:** not tested.
+- **Multiplayer:** not tested. In multiplayer the mod does not write the unit inventory at the age end (each
+  client would write it on its own). A unit that the game removes with no shadow, and a lost unique commander, then
+  do not come back ([Units](mechanics.md#units)).

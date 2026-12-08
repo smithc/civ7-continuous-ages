@@ -7,6 +7,7 @@ Each section says what a load test showed and what is inferred but not tested.
 
 | Upgrade | What to expect |
 | --- | --- |
+| [From 0.8.0 to 0.9.0](#from-080-to-090) | The unit inventory starts at the next age end; the DLC copies apply at the load. Not tested with a 0.8.0 save yet. |
 | [From 0.7.0 to 0.8.0](#from-070-to-080) | 0.8.0 applies the Distant Lands change when a 0.7.0 save loads. |
 | [From 0.6.0 to 0.7.0](#from-060-to-070) | Repacking begins at the next world transition. A civ that already unlocked ocean travel may still have to wait for Exploration. |
 | [From 0.5.1 to 0.6.0 (rule 2n)](#from-051-to-060-rule-2n) | Mastery bonuses come back with later research and at the next world transition. A specialist or tradition bonus can temporarily double. |
@@ -14,6 +15,27 @@ Each section says what a load test showed and what is inferred but not tested.
 | [From 0.4.0 to 0.5.0](#from-040-to-050) | Achievement projects unlock at the next transition. An update during Modern can leave those projects locked for the rest of the game. |
 | [From 0.3.0 to 0.4.0](#from-030-to-040) | An AI government already chosen under the old rules lasts until the next transition. |
 | [From 0.2.1 to 0.3.0](#from-021-to-030) | Later-age civics open at load. Banked culture can finish one civic per turn for a while. |
+
+## From 0.8.0 to 0.9.0
+
+Not tested with a 0.8.0 save yet (release candidate). What follows from how each change works:
+
+- **The unit inventory** is written when an age ends and read at the next load. Its narrative tag rows are table
+  rows, which the game loads from the mod's files at each load. A game saved with 0.8.0 therefore gets the record at
+  the end of its current age, and the transition after that uses it. The new shadow plan is in the transition
+  script, so it also applies from the next transition. The same holds for the commander slots (level, XP and
+  promotions).
+- Units lost at earlier transitions do not come back.
+- **Rule 2p (effects of a world system)** changes unlock rows and adds modifiers. The new modifiers attach at the next
+  world transition, so until then the game keeps its current victory point and treasure-fleet effects. Victory points
+  that a game got again at earlier transitions stay.
+- **The DLC copies (rule 2o)** are table rows and modifier definitions, so they apply when the game loads. New
+  modifiers attach only at the next world transition (engine fact, see [From 0.4.0 to 0.5.0](#from-040-to-050)).
+  With the Assyria DLC, the Exploration and Modern worlds switch to Assyria's codex and relic unlocks: a civ that
+  already got a codex from a node can get one more at the next transition (likely, not tested). Iron Working
+  mastered before the update and already lost at the Exploration load stays lost until it is researched again.
+- `tools/savecompat.py --old <the published 0.8.0 zip>`: compatible on the DLC-copies branch (offline, commit
+  e91ff61). Not run on the merged build yet.
 
 ## From 0.7.0 to 0.8.0
 

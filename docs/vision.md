@@ -52,7 +52,7 @@ comes, nothing resets: units, techs, civics, cities, buildings, gold and policie
 | **Civ age** | Each civ's own age. It starts in Antiquity and moves forward when the civ researches a Breakthrough tech. It controls the civ's tech content, units, civ abilities and unique items. |
 | **Breakthrough** | Two new techs in the joined tech tree (the Exploration Breakthrough and the Modern Breakthrough), and two new civics of the same names in the joined civic tree. A tech Breakthrough is the gate to the next age's techs and content; a civic Breakthrough is the gate to the next age's civics and what they unlock. |
 | **Joined trees** | The techs of all three ages form one tech tree, and the main civics form one civic tree. Research is never reset, because the tree is the same in every world age. |
-| **Content** | What a civ researches, builds or uses: techs, civics, units, buildings, improvements, traditions, great people, civ abilities and unique items. Content from all ages is loaded in every world age and locked per civ by its Breakthroughs. |
+| **Content** | What a civ researches, builds or uses: techs, civics, units, buildings, improvements, traditions, great people, civ abilities and unique items. Content from all ages is loaded in every world age (DLC content with its DLC) and locked per civ by its Breakthroughs. |
 | **Systems** | Mechanics that the world sets up: crises, legacy paths and triumphs, treasure fleets, the Distant Lands' systems (their treasure resources and legacy paths), independent powers, discoveries, victories, religion, and the governments offered at a world transition. Systems stay with their world age. |
 
 The split between content and systems is the core rule of the mod. Content follows the civ. Systems
@@ -64,7 +64,9 @@ system.** A project that a victory needs, or whose triumph has one winner, is bu
 projects that give victory points or a triumph are built once per game, at the civ's own age, and their triumph
 counts when the world reaches that age (see [Mechanics](mechanics.md#world-systems)). Religious units follow
 religion: they are trained and kept only in the Exploration world, where religions spread (see
-[Mechanics](mechanics.md#world-systems)).
+[Mechanics](mechanics.md#world-systems)). The same holds for an effect of content that feeds a system: the victory
+points of a tech or civic count once, in the world of that node's age, and an effect that makes treasure fleets counts
+only in the Exploration world. The yields of a treasure resource are not a system effect and count in every world.
 
 **One exception: reaching the Distant Lands is content.** The base game keeps every civ out of the Distant Lands until
 the Exploration world: no landing, no settling, no meeting their civs. The mod treats this one part as content that

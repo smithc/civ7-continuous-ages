@@ -8,6 +8,7 @@ release](../README.md#install) · [Updating a saved game](saved-games.md).
 
 | Mod | Game (Steam build) | Tests in short | Save update |
 | --- | --- | --- | --- |
+| [0.9.0](releases/0.9.0.md) | 1.5.1.41 (26660673) | Regression set 20261207-031401: 18 of 20 items passed; human passed with seeds 777 and 2468 (seed 4242 lost slot 0 to the AI); 2 live entries passed after a test fix. Five 0.8.0 saves loaded. Hand test: not yet. | [From 0.8.0](saved-games.md#from-080-to-090) |
 | [0.8.0](releases/0.8.0.md) | 1.5.1.41 (26660673) | Catch-up +100% failed one army check in both runs; the other items passed (two live entries on a rerun). Five 0.7.0 saves loaded. Hand test: not yet. | [From 0.7.0](saved-games.md#from-070-to-080) |
 | [0.7.0](releases/0.7.0.md) | 1.5.1.41 (26660673) | Five 0.6.0 saves loaded. Three live entries passed on a rerun. Hand test done (2026-11-25). | [From 0.6.0](saved-games.md#from-060-to-070) |
 | [0.6.0](releases/0.6.0.md) | 1.5.1.32 (26334429) | Two failures passed after check fixes and a re-analysis. Regroup not run. One human game through a transition. | [From 0.5.1](saved-games.md#from-051-to-060-rule-2n) |

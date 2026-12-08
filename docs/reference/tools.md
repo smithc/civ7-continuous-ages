@@ -27,7 +27,7 @@ automation, and writes `build/iterations/<time>/REPORT.md` with the logs and a c
 | Time-Tested civs from the start (Mughal, Norman, Mongolia, Qing, Inca, Ming): unique units and their base units (rule 2i) | `python iterate.py --suite ContinuousAgesTimeTested.json --fast-test 0.4 --turns 700 --observe NONE --timeout 150` | about 15 min |
 | The default setup: random AI civs, which can come from any age (Time-Tested) | `python iterate.py --suite ContinuousAgesDefault.json --no-fast-test --turns 700 --observe NONE --timeout 150 --expect-transitions 3 --set MapSeed=1001 --set GameSeed=1001` (run several seeds) | about 16 min |
 | The base game in the same setup (control) | add `--control` (the mod's logging and automation test only; most checks then fail) | as the suite |
-| A negative control: a run without a rule, which must fail | add `--disable-rule 2i` (or `6b`, `6c`, `6d`, `meet`, `civic-gate`, `oldres`, `worldproj`, `achieve`, `religion`, `mastery`, `army`; see `DISABLE_RULES` in `build_mod.py`) | as the suite |
+| A negative control: a run without a rule, which must fail | add `--disable-rule 2i` (or `6b`, `6c`, `6d`, `meet`, `civic-gate`, `oldres`, `worldproj`, `achieve`, `religion`, `mastery`, `army`, `shadowplot`, `inventory`, `cmdpromo`, `dlccopy`, `worldsys`; see `DISABLE_RULES` in `build_mod.py`) | as the suite |
 | Civic tree screen (not an autoplay) | `python ui_test.py --save CA_AQ135` (see [UI test](#ui-test)) | about 2 min |
 | All scenario tests (not an autoplay; needs `build_mod.py --install --checks`) | `python live.py all` (see [Scenarios](scenarios.md#running-the-scenarios)) | about 1 to 2 min each |
 | One scenario, or a live game to drive by hand | `python live.py scenario scenarios/meet_distant.js`, or `live.py start`, `wait`, `eval`, `quit`; `--manual` for a normal game without automation | about 1 min |
@@ -47,6 +47,10 @@ observed player.
 
 Other `iterate.py` options: `--set KEY=VALUE` sets a test parameter of the suite's first test (seeds,
 civs, `MapScript={base-standard}maps/fractal.js`); `--expect-transitions N` fails a run with fewer world transitions.
+`--dlc-off ID` (with `--worker N`; `live.py --worker N --dlc-off ID <command>`) turns one DLC (its ModId, for example
+`gaul`) off in that worker's own `Mods.sqlite` for the game: a player who owns only some DLC. The real user's settings
+never change; the run turns the DLC on again at its end, and the worker's next start does it in any case
+(`gamepool.py dlc-list`, `dlc-off`, `dlc-restore`). The report header names the DLC that was off.
 `iterate.py` and `live.py` put a value with braces, commas or spaces in escaped quotes in the suite
 (`gamepool.suite_value`), and the suite must still be valid JSON (or the run stops). A live scenario with
 `MapScript` fails when the game's map is another one. Before 3 Dec 2026 an unquoted map was ignored without an error,
@@ -60,7 +64,13 @@ A run fails on:
 - crashes, database errors or script errors;
 - leaks: a civ that starts, buys or holds content (including units from a transition) of an age it
   has not entered, or has techs or civics of such an age;
-- lost or duplicate military units by class at a transition;
+- lost or duplicate military units by class at a transition. With the unit inventory (0.9.0) no known limit absorbs
+  a unit off by class;
+- the unit inventory (`INVENTORY FAIL`): a player with no age-end record (`INVREC`), a load that did not use a written
+  record, or a unit that the inventory could not make. An empty record (no unit to record) is listed, not failed. A
+  build with `--disable-rule inventory` (every load says "rule off") skips these checks and says so;
+- commander promotions (`COMMANDER FAIL`): a restored unique commander with less than its recorded level or XP
+  (`CMDRESTORE`);
 - lost techs, civics, traditions, policies or buildings at a transition;
 - a reset at the reload, before any civ plays (age end against the transition script's records): fewer
   cities (a city made a town), gold or influence lower by more than 1 (a cap), or fewer plots of a
@@ -68,6 +78,8 @@ A run fails on:
   treasure resources (1 to 18 plots in 95 runs); the check allows that many fewer island plots, as the
   step's log line counts them;
 - with `--expect-transitions N`: fewer than N world transitions (each age end counts, the Modern one too);
+- a run with a human slot (`HumanPlayers` in the suite, or `--observe 0`) whose human player has no age-end record at an
+  age end that the world reached (eliminated): `HUMAN SLOT FAIL: TEST NOT VALID`, as it did not test a human game;
 - a legacy (`Player_Legacies.csv`) of a later age than the world it came in. The log has no age column, so
   the world comes from the turn, which restarts in each world; a legacy fails only when its world is certain;
 - an active civ ability of a later-age civ before the civ's Breakthrough;
@@ -92,8 +104,15 @@ A run fails on:
   of another age, or a missing record;
 - a base unit started after the civ's gate by a civ whose unique unit replaces it (rule 2i, from the
   production log), or the engine still mapping the base unit to a locked unique unit (`REPLACE`);
-- hidden culture or science that grows at 3 checks in a row past 3 turns of yield (`BANK`: a tree with no
-  next node for the civ, as the civic tree of 0.2.1).
+- hidden culture or science that grows at 3 checks in a row past 3 turns of yield, when at the last of them at
+  least half of the open nodes need 0 turns (or none is open) or the bank is over 10 turns of yield (`BANK`: a
+  tree with no next node for the civ, as the civic tree of 0.2.1). A bank that grows while most open nodes still
+  need turns (a chain of cheap nodes, paid one per turn) is listed without failing.
+
+A production start of a later-age building that the settlement already had (bought or built earlier, in this or an
+earlier world) is a repair when its Production Needed is at most 0.3 of the building's base cost (times the game
+speed's cost factor): the game repairs a damaged building at a quarter of its cost. It is listed as
+`REPAIR (information)` with both numbers, not as a leak; a start at a higher cost stays a leak.
 
 Known engine limits are listed by name in the report (see [Known limits](../known-limits.md)).
 
@@ -177,7 +196,7 @@ Paths are from the repository root.
 | `generator/ui/ca-tree-layout.js` | Tree screen columns from the prereqs inside each tree (in the early tech-gated civic design, a cross-tree prerequisite caused empty columns; the [current civic gates](../mechanics.md#civics) use civic Breakthroughs). It also repairs lines over more than one column: the game's `tree-grid.js` links them wrongly when a node has two of them, and its `tree-line.js` draws the last piece at the wrong height when the line's last dummy is a little below the target card (stray lines). The hover highlight skips the tech nodes in the path to a later-age civic (the game's code stops at the first one). |
 | `generator/checks/` | In-game check scripts and the autoplay test (built in only with `--checks`). |
 | `generator/iterate.py` | Build, install, autoplay and analysis in one step. `--worker N` runs it as a parallel game worker (see [Workers](workers.md)). |
-| `generator/gamepool.py` | Parallel game workers: one folder per worker (`build/workers/w<N>/`) with its own user folders, the worker's environment, the game started from its executable, the worker's game process, and the check and setup of the Documents setting that parallel games need (`check`, `setup-documents`, `restore-documents`). It knows the game, not the mod. |
+| `generator/gamepool.py` | Parallel game workers: one folder per worker (`build/workers/w<N>/`) with its own user folders, the worker's environment, the game started from its executable, the worker's game process, and the check and setup of the Documents setting that parallel games need (`check`, `setup-documents`, `restore-documents`), and one DLC off in one worker (`dlc-off`, `dlc-restore`). It knows the game, not the mod. |
 | `generator/oldversion.py` | Builds the previous release on a newer game version: it applies the anchor changes of a game patch (`GAME_PATCHES`) to the release's git worktree, for `saves:play` and `tools/savecompat.py`. |
 | `generator/regression.py` | The release regression set (every suite, the live scenarios, the save load test) on N workers at once: `--list`, `run`, `status`, `rerun`, `stop`. Results in `build/regression/<stamp>.txt`. The items run from a copy of `generator/` made at the start (`build/regression/<stamp>/source`), so edits during a set do not change it. `--stop-on-fail` stops the set at the first item that does not pass (during a fix, not for the release proof). |
 | `generator/live.py` | Live tests: starts a game for a script, runs JavaScript in the game through the UI debugger (port 9444), runs scenario files and writes `build/scenarios/<time>/REPORT.md` (see [Scenarios](scenarios.md)). Before a launch it closes a crash reporter left by an earlier game. `live.py --worker N <command>` runs in a parallel game worker; only one live game at a time (port 9444). |

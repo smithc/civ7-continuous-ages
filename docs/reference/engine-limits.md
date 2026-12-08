@@ -32,9 +32,11 @@ A civ that keeps its civ can lose 2 to 4 completed civics of its own Antiquity c
 
 **U-UNIQUE-COMMANDER**
 
-One commander lost in some transitions.
+A unique commander comes back with its level and XP, and its promotions are given again (single player).
 
-The game sometimes removes the previous civ's unique commander instead of converting it, with its promotions.
+At a world load the game removes some unique commanders, with their promotions, instead of converting them. A civ that keeps its civ loses its own unique commander at almost every load: in the commanders of the age-end and first-turn `UNITS` records of the 283 test runs with commanders up to 2026-12-06 (many repeat a seed), Rome's Legatus 63 of 64 times, Persia's Hazarapatis 17 of 17. At a civ change it happens sometimes (Persia to Abbasid: 41 lost, 120 converted). An Army Commander or a Fleet Commander was never removed. Since version 0.9.0 the unit inventory makes a lost commander again ([Units](mechanics.md#units)): the civ's own unique commander for a civ that kept its civ, else the commander that the game's conversion gives. It gets back the level and XP that the UI recorded at the age end. The human's recorded promotions are given again on the first turn of the new world, and an AI player spends the points itself ([Units](mechanics.md#units); `commander_promos.js`, 20261207-022947-w1). In multiplayer the inventory is off, and the commander stays lost (a whole game with the shadow plan alone, 20261207-021005-w2).
+
+Two more engine facts at a load: a unit can get a new id, also in its low 16 bits, and a kept commander can gain a level (20261207-013548-w1, 021218-w1). So the mod matches its records to commanders by type, promotions, level, plot and XP, not by id.
 
 ## Commander conversion
 

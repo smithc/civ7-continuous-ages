@@ -60,6 +60,14 @@ Run the test without the rule. It must fail for the expected reason, and its con
 pass. [Negative controls](reference/scenarios.md#negative-controls) has the commands, the results and
 the approaches that were not used.
 
+When a control build gives the same result as a broken rule (for example no level for a restored commander), give the
+scenario a control form that expects the control's result (`CAExpect=none`, `CAExpect=lost`, `CAExpect=again`): the
+control build passes that form, and the test form must fail on it. A whole game on a control build reports that the
+rule is off and skips the checks of that rule (for example "unit inventory: rule off in this build").
+
+A test game for a player who owns only some DLC: `--dlc-off ID` with `--worker N` turns one DLC off in that worker's
+own mod settings ([Tools](reference/tools.md)).
+
 ## Coverage of the design goals
 
 [Coverage](reference/coverage.md) shows, for each goal and rule, which check proves it and how strong

@@ -26,10 +26,13 @@ and tested with. After a game patch, build the mod again, run the tests, and mak
 add the new game version to the table when the build has not changed).
 
 The build also includes the DLC installed on the build machine. Players without some of that DLC
-should still be able to load the mod (the rules that name DLC items change nothing when the DLC is
-absent), though full in-game coverage without DLC is unconfirmed. Each build loads the mod offline
-with no DLC, all DLC, each DLC alone and each pair of DLC that a DLC condition links, and `--package` refuses a build with a problem
-([Development](development.md#how-the-mod-is-built), step 6). No game without DLC has been played.
+should still be able to load the mod: the rules that name DLC items change nothing when the DLC is
+absent, and the copies of DLC content of other ages load only with their DLC (a `ModInUse` condition in
+the mod's modinfo). Each build loads the mod offline with no DLC, all DLC, each DLC alone and each pair
+of DLC that a DLC condition links, checks which copy groups each set loads, and `--package` refuses a
+build with a problem ([Development](development.md#how-the-mod-is-built), step 6). In a game, the copies
+loaded with all DLC in use. No game without DLC, or with a DLC turned off, has been played: that the game
+reads `ModInUse` in a mod's modinfo as in a DLC's is likely, not tested.
 
 ## Release steps
 

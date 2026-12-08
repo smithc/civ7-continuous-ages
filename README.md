@@ -27,8 +27,8 @@ lead and snowball.
 - **Civics have their own Breakthroughs.** Research the civic Breakthrough of an age with culture to
   open that age's civics, even before your tech Breakthrough.
 - **No reset at an age transition.** Cities stay cities, armies keep all their units, gold is
-  not capped, old resources stay (with their effects), and earned policies stay. One known problem:
-  unpack the old civ's unique units before your civ changes (see [Units](docs/mechanics.md#units)).
+  not capped, old resources stay (with their effects), and earned policies stay. A unit that the game
+  removes at the load comes back (see [Units](docs/mechanics.md#units)).
 - **Content waits for your age.** Later-age techs, units, buildings, unique items and civ abilities
   need that age's Breakthrough tech, and later-age civics need the civic Breakthrough, even after the
   world has moved on.
@@ -68,8 +68,8 @@ lead and snowball.
 ### Build from your own game files
 
 The generator builds the mod from your installed game files and DLC. After a game patch the build
-can stop until the generator is updated. Some DLC content of earlier ages is not copied yet (see
-[U-DLC-EARLIER](docs/reference/investigations.md#u-dlc-earlier)).
+can stop until the generator is updated. DLC content of the other ages is copied into each world
+age, and each copy loads only with its DLC (see [DLC content](docs/reference/mechanics.md#content-locked-by-civ-age)).
 
 1. Install Python 3.10 or later.
 2. Build and install the mod:
@@ -102,7 +102,8 @@ See [Settings](docs/settings.md) for details.
 - Tested with the base game and DLC civs, on Continents and Earth maps, in single player.
 - The mod replaces the game's age transition script. Other mods that change that script will
   conflict.
-- Multiplayer is not tested.
+- Multiplayer is not tested. In multiplayer the mod does not record the units at the age end, so
+  some units that the game removes do not come back (see [Settings](docs/settings.md#other-settings)).
 
 ## Development
 

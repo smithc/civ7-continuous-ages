@@ -60,8 +60,11 @@ generator:
 
 1. Simulates the game database of that world age from the installed game files and DLC.
 2. Copies the **content** of the other two ages into it (tables on the content list in
-   `classification.py`). **Systems** of other ages are not copied. A table on neither list is left
-   out and reported as "unclassified", so a new game mechanic is never active in the wrong age.
+   `classification.py`), from the base game and from each DLC. **Systems** of other ages are not copied. A table on
+   neither list is left out and reported as "unclassified", so a new game mechanic is never active in the wrong age.
+   Each DLC group goes into its own action group, which loads only when the DLC is in use (`ModInUse`), with each
+   other DLC that the group's own condition names (`dlc_gate`). A DLC condition of another form stops the build.
+   Left out of the DLC copies: narrative-story game effects (`DLC_EXCLUDE_PATTERNS`) and files with no row left.
 3. Writes the rules as SQL (`data/<AQ|EX|MO>/continuous-ages-rules.sql`): the joined trees, the
    Breakthrough techs, the gates on content, units kept, policies, civ abilities, legacy cards, and so
    on. Each rule has a comment in the generated file.
@@ -76,8 +79,12 @@ generator:
    database with and without the mod and reports the load errors and foreign-key violations that the
    mod adds. The game loads only the DLC that the account owns, and a broken mod row stops the game at
    a load. Not every combination is checked: an error that needs one exact mix of DLC is not seen.
-   Requirement rows are not in the offline database; `check_xrefs` covers them. `--package` refuses a
-   build with a problem.
+   Requirement rows are not in the offline database; `check_xrefs` covers them. Three more checks use
+   the same sets: `check_dlc_scope` (each set loads exactly the DLC copy groups whose DLC are all in it, and
+   only when the DLC's own groups load in their own age), `check_dlc_own_rows` (a DLC alone keeps every row that
+   the mod copies for it; `check_dlc_sets` cannot see a missing row) and `check_node_depths` (no tree node has a
+   lower max depth in a later world: the game resets such a node at the load). `--package` refuses a build with a
+   problem in any of them.
 
 The mod's transition script (`scripts/age-transition-post-load.js`) is the game's own script with the
 reset steps removed. Each edit must match the installed script exactly, so a game patch that changes
@@ -137,7 +144,10 @@ six-worker default.
    - **No mod row ties together two DLC that are not a linked pair.** Each statement of the built
      `continuous-ages-rules.sql` and each modifier of `continuous-ages-effects.xml` names content of at most one
      DLC (or of one linked pair). A statement that filters on a list of several DLC (rule 2f's list of civ trees)
-     is fine when each row that it makes comes from one DLC. On game 1.5.1.41: 570 name one DLC; only rule 2f
-     names several.
+     is fine when each row that it makes comes from one DLC. On game 1.5.1.41 (the 0.8.0 build): 570 name one DLC;
+     only rule 2f names several. The DLC copies (rule 2o) keep this by design: each copy group loads with its DLC and
+     the DLC that its own condition names, and `check_dlc_scope` checks it.
+   If the build stops in `dlc_gate`, a DLC group has a condition form that the copies do not handle yet (only the
+   age conditions, `ModInUse`, and `any="true"` without `ModInUse` are handled): add the form to `dlc_gate`.
 5. Compare the new build with the last release (the files of its zip) and read the changes, then run the three-age
    test and the release set.

@@ -77,6 +77,7 @@ The civic tree has its own Breakthrough of each age. A civ researches it with cu
   Test of Time tree with its civic Breakthrough, and branch trees (Theology, ideologies) keep their
   base-game conditions. The Test of Time civic Syncretism (a legacy civ) also needs the Breakthrough
   tech, and works only in its own world age. See [Civs and ages](civs-and-ages.md#unique-content-civ-abilities-and-civic-trees).
+  Open check: this gate has a hole, not fixed in 0.9.0 ([Legacy civ building](reference/investigations.md#legacy-civ-building)).
 - Why no tech prereq on a civic: the game never opens a prereq that is in another tree. Up to
   version 0.2.1 the first civics of each later age needed the Breakthrough tech, and no civ could ever
   research an Exploration or Modern civic (a player report; iterations 20261029-141650 and 142802).
@@ -94,7 +95,7 @@ replaces the game's transition script with a copy that has the reset steps remov
 | Item | Base game | Continuous Ages |
 | --- | --- | --- |
 | Techs and civics | Each age has new trees | Kept (one joined tree) |
-| Units | Commanders are kept with their promotions (only commanders have promotions); other military units are remade as the new age's types, and units that the armies do not take back can be lost | Units and promotions normally carry over. See [unit exceptions and workarounds](#units). |
+| Units | Commanders are kept with their promotions (only commanders have promotions); other military units are remade as the new age's types, and units that the armies do not take back can be lost | Units and promotions carry over. A unit that the game removes at the load comes back; a unique commander comes back with its level, XP and promotions. See [unit exceptions](#units). |
 | Cities | All cities except the capital become towns | Cities stay cities |
 | Gold and influence | Capped | Not capped |
 | Settlement cap | Kept (each age has a minimum) | Kept, and it rises at each transition: techs and civics add their +1 again (known limit U-CAP-AGAIN, see [Masteries](#masteries)) |
@@ -106,7 +107,7 @@ replaces the game's transition script with a copy that has the reset steps remov
 
 ### Units
 
-Packed land units and ships normally return to their commander with their class preserved. A garrison of equal class and cost can exchange places with a packed unit. **Before changing civilizations, unpack unique units of the civ you are leaving.** A packed Medjay disappeared in the reproduced case. A separate Catch-up Research run left a converted Knight outside its army with the unit still alive. Religious units leave at the Modern transition. [Packed unique unit](reference/investigations.md#packed-unique-unit) · [Converted Knight](reference/investigations.md#converted-knight) · [Repacking algorithm](reference/mechanics.md#units).
+Packed land units and ships return to their commander with their class preserved. A garrison of equal class and cost can exchange places with a packed unit. At the age end the mod records how many units of each type every civ has (the unit inventory). At the load it makes again each unit that the game removed, for example a packed unique unit or a unique commander. The unit keeps its type when the civ can still have it (Rome keeps its Legions); else it takes the type that the game's own conversion gives. A unique commander that comes back gets its level and XP at the load. Your recorded promotions are given again on your first turn of the new world (a promotion whose points you spent first is not given); an AI chooses its promotions again. The inventory is for single player; in multiplayer some removed units do not come back ([Settings](settings.md#other-settings)). Religious units leave at the Modern transition, and great people at each load, as in the base game. A Catch-up Research run left a converted Knight outside its army with the unit still alive. [Converted Knight](reference/investigations.md#converted-knight) · [Unit step and repacking](reference/mechanics.md#units).
 
 ### Cities, gold and influence
 
@@ -147,7 +148,7 @@ Breakthrough (for example the Exploration Dedication that grants Piety). (18 car
 
 ## Content locked by civ age
 
-Each tree's Breakthrough opens that age's content, even if the world is already further ahead. For example, a Mughal civ can train a Settler until its Modern Breakthrough opens the Zamindar. Certain unique commanders still block the base Army Commander before their gate. [Civ-specific gates](civs-and-ages.md#unique-content-civ-abilities-and-civic-trees) · [Replacement pairs and commander exceptions](reference/mechanics.md#content-locked-by-civ-age) · [Town purchases that bypass unlocks](reference/engine-limits.md#u-town-purchase).
+Each tree's Breakthrough opens that age's content, even if the world is already further ahead. For example, a Mughal civ can train a Settler until its Modern Breakthrough opens the Zamindar. DLC content of every age is in every world too, and it loads only when you have its DLC: for example Bulgaria's Boyars have their data in the Modern world (so no extra units come back at the transition), and the Mausoleum at Halicarnassus can still be built in the Exploration world. With the Assyria DLC, every world uses Assyria's codex and relic unlocks. Certain unique commanders still block the base Army Commander before their gate. [Civ-specific gates](civs-and-ages.md#unique-content-civ-abilities-and-civic-trees) · [Replacement pairs and commander exceptions](reference/mechanics.md#content-locked-by-civ-age) · [Town purchases that bypass unlocks](reference/engine-limits.md#u-town-purchase).
 
 ## Buildings across ages
 
@@ -183,7 +184,7 @@ A colony survives the transition. Trade still needs a connected route within ran
 
 ## World systems
 
-Crises, legacy paths, triumphs, treasure fleets, independent powers, discoveries, religion, victories and age balance follow the world. Independents draw units from what major civs have unlocked. Final victory projects and one-winner projects run in their own world age. Achievement projects can be completed once per game when the civ qualifies, and their triumph counts when the world reaches the appropriate age. Missionaries and their unique equivalents can be trained and kept only in the Exploration world. [Project lists, religion and world rules](reference/mechanics.md#world-systems).
+Crises, legacy paths, triumphs, treasure fleets, independent powers, discoveries, religion, victories and age balance follow the world. Independents draw units from what major civs have unlocked. Final victory projects and one-winner projects run in their own world age. Achievement projects can be completed once per game when the civ qualifies, and their triumph counts when the world reaches the appropriate age. Missionaries and their unique equivalents can be trained and kept only in the Exploration world. The victory points of a tech or civic count only in the world of that node's age, once (a civ that completes the node in a later world gets none, as in the base game), and treasure fleets are made only in the Exploration world, also by effects of other ages (the gold of the Pirate Republic's Haven for each Treasure resource counts in every world). [Project lists, religion and world rules](reference/mechanics.md#world-systems).
 
 ## The civ age banner
 

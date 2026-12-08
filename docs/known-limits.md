@@ -5,10 +5,8 @@
 These limits come from the game engine. Each one is named in the test reports. None of them is a
 reset of a civ's progress except where noted. Each name links to its full record.
 
-**Before your civ changes at a transition, unpack the unique units of the civ you are leaving.** In a
-test, a packed Medjay was lost at the transition ([Packed unique unit](reference/investigations.md#packed-unique-unit)).
-In another test, with Catch-up Research, a converted Knight came back outside its army, but it was not
-lost ([Converted Knight](reference/investigations.md#converted-knight)).
+In a test with Catch-up Research, a converted Knight came back outside its army, but it was not lost
+([Converted Knight](reference/investigations.md#converted-knight)).
 
 ## Contents
 
@@ -25,7 +23,7 @@ lost ([Converted Knight](reference/investigations.md#converted-knight)).
 | [Half swap](reference/engine-limits.md#half-swap) | A civ behind its Breakthrough can get a new civ's name before its unique content. Mostly cosmetic. Avoid it by keeping your civ, or with the AI option Persistence. |
 | [Cross-tree prerequisites](reference/engine-limits.md#cross-tree-prerequisites) | The game never opens a prerequisite in another tree. The civic tree has its own Breakthroughs for this reason. |
 | [U-CIVTREE](reference/engine-limits.md#u-civtree) | A civ that keeps its civ can lose 2 to 4 completed civics of its Antiquity civ tree. A small reset: 150 to 250 culture per civic to research them again. |
-| [U-UNIQUE-COMMANDER](reference/engine-limits.md#u-unique-commander) | The game sometimes removes the previous civ's unique commander, with its promotions, instead of converting it. |
+| [U-UNIQUE-COMMANDER](reference/engine-limits.md#u-unique-commander) | The game removes some unique commanders at a load, with their promotions: almost always for a civ that keeps its civ, sometimes at a civ change. The mod makes the commander again in single player, with its level and XP, and gives its promotions again. In multiplayer it stays lost. |
 | [Commander conversion](reference/engine-limits.md#commander-conversion) | The game converts a kept commander to the new civ's unique commander. Cosmetic. |
 | [U-COMMANDER-GAP](reference/engine-limits.md#u-commander-gap) | A civ whose unique commander replaces the Army Commander cannot train an Army Commander before its Breakthrough. |
 | [U-POLICY-LOAD](reference/engine-limits.md#u-policy-load) | At the Modern load the game gives every civ the Exploration main-tree policies, earned or not. Policies change; none are lost. |
@@ -50,7 +48,8 @@ version before.
   through a transition, but not which screens were used. The hand test of 0.8.0 is not done yet. No
   hand test went through the Modern transition. Scripted games do not use these screens. Please report
   problems with them. See the [release records](releases.md) and [how live tests
-  work](reference/scenarios.md#how-live-tests-work).
+  work](reference/scenarios.md#how-live-tests-work). The unit inventory (0.9.0) is written when the age ends;
+  that event comes in the scripted games too, but no game with a person at these screens has used it yet.
 - **Rule 6d, the parts without a test** (see U-DISTANT-WORLD):
   - a trade route to a civ of the Distant Lands in the Antiquity world. No run made one, also not in the Exploration
     world: a town of slot 0 four plots from a distant capital was not in its trade network (20261203-213459-w1
@@ -64,7 +63,10 @@ version before.
     settlements. The script call `LegacyPaths.getScore` read 0 for it at the load and 3 turns later
     (20261203-234103-w1), but also for a town founded on the first turn of an Exploration game (5 turns,
     20261204-001526-w1), so the call does not show these points.
-- Multiplayer.
+- **Multiplayer.** There the unit inventory is off: the UI writes it, and in multiplayer each client would
+  write it on its own. The [shadow plan](reference/mechanics.md#units) alone decides which units come back. A unit that the game removes with no
+  shadow, and a lost unique commander, do not come back. Units of a legacy civ (Syncretism) at a load were not
+  tested with the shadow plan alone.
 - A whole game that starts in Exploration or Modern (some live scenarios use an Exploration start). See
   [Settings](settings.md#start-age-and-civ-selection-at-game-start).
 - Whole games on maps other than Continents and Earth. For rule 6d, a search on 15 script maps and both
@@ -73,7 +75,17 @@ version before.
 - The new map **Randomized Earth** (game 1.5.1) in a whole game. Its transition takes the generic resource
   step, as on every map.
 - The **Catch-up Research** option (see [Settings](settings.md#catch-up-research-mod-option)): costs in
-  the Modern world and of civ-specific civic trees were not measured.
+  the Modern world and of civ-specific civic trees (also the DLC civ trees, new in 0.9.0) were not measured.
+- **A game with only some DLC.** The copies of DLC content of other ages (rule 2o) load only with their DLC. The
+  build checks every DLC set offline, and the games with all DLC loaded the copies. No game with a DLC turned off
+  or not owned was played. Players with different DLC in one multiplayer game: not tested either. A worker can now
+  turn one DLC off for a test game (`--dlc-off`, see [Tools](reference/tools.md)).
+- **Treasure fleets in the Antiquity and Modern worlds (rule 2p).** The effects that make treasure fleets (for example
+  the Inca's Qhapaq Nan, Havana Harbor) count only in the Exploration world. Only the build check shows it: each copy
+  of such an effect in the other worlds needs the Exploration world (`check_world_system_rows`). No game step could
+  read the effect: its modifier was never in the active modifier list, also in the Exploration world.
+  For the player: a civ in Exploration before the world gets no treasure fleets from such an ability until the world
+  reaches Exploration, and the ability's text in the game does not say this.
 - **The great people that game update 1.5.1 moved into civ abilities** (Alim, Conquistador, Saga Hero, Jacobin,
   Revolucionario, Uparat): the build gates their grant modifiers with rule 5e (`CA_GATE_TRAIT_MOD_GRANT_*`), and in run
   20261110-114253-w1 Abbasid (Persia's new civ, behind its gate) had 0 of 5 gated modifiers active at the Exploration
@@ -84,19 +96,16 @@ version before.
 | Check | What is known, what is open |
 | --- | --- |
 | [Converted Knight](reference/investigations.md#converted-knight) | In two Catch-up +100% runs, one converted unit was not put back into its army. The unit was kept. |
-| [Packed unique unit](reference/investigations.md#packed-unique-unit) | A packed unique unit of the previous civ is lost at a civ change. Unpack such units before the transition. |
 | [Modern first-turn projects](reference/investigations.md#modern-first-turn-projects) | On game 1.5.1.41, in 2 of 3 runs, the capital could start no project on the first turn of the Modern world. It can on the next turn. |
-| [One-time grants](reference/investigations.md#one-time-grants) | Open: does the engine give some grants again at a world load? |
+| [One-time grants](reference/investigations.md#one-time-grants) | Victory points were given again at each world load (rule 2p since 0.9.0). Open: run-once grants (units, great works). |
 | [Settlement cap](reference/investigations.md#settlement-cap) | The cap rises again at each transition (U-CAP-AGAIN). Open: other sources than the tech and civic unlocks. |
 | [Mastery values](reference/investigations.md#mastery-values) | Rule 2n: some modifier values and the civ-tree rows are not tested in a game. |
 | [AI after debug grants](reference/investigations.md#ai-after-debug-grants) | A crash when the AI plays a civ with many granted nodes, in a test setup only. The cause is not known. |
-| [Legacy civ building](reference/investigations.md#legacy-civ-building) | A later-age building appeared early in one Time-Tested game. |
+| [Legacy civ building](reference/investigations.md#legacy-civ-building) | A legacy civ's unique building or improvement can appear before the civ's Breakthrough (two test games, 2026-11-07 and 2026-12-06): a hole in rule 5j, not fixed in 0.9.0. |
 | [Race triumph set](reference/investigations.md#race-triumph-set) | A shared requirement set can give a race triumph at world start. Not tested with a Race on. |
 | [AI triumphs](reference/investigations.md#ai-triumphs) | The scenarios test slot 0. No AI completed a project early in the game that was checked. |
 | [Military resource balance](reference/investigations.md#military-resource-balance) | Kept Iron and Salt keep their combat and production effects in later worlds. The effect on balance is not measured. |
 | [Mirroring civ choice](reference/investigations.md#mirroring-civ-choice) | An AI civ of a later age took a civ of an earlier age. Not compared with the base game yet. |
-| [U-TOT-SHADOW](reference/investigations.md#u-tot-shadow) | A legacy civ's unique units can leave extra replacement units after a load. |
-| [U-DLC-EARLIER](reference/investigations.md#u-dlc-earlier) | Some DLC content of earlier ages is not copied: earlier unique units and out-of-age wonders can be missing. |
 
 Hangs and crashes of test games come from the base game; see [Hangs and crashes in test
 games](reference/tools.md#hangs-and-crashes-in-test-games).

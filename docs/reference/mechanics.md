@@ -7,8 +7,9 @@ For what a player sees, read [Mechanics](../mechanics.md).
 
 ## Units
 
-- The transition keeps units, with the exceptions in [Packed unique unit](investigations.md#packed-unique-unit) and [Converted Knight](investigations.md#converted-knight). Religious units are an exception by design: the game removes them at the load into the Modern world
-  (rule 2m, see [World systems](../mechanics.md#world-systems)).
+- The transition keeps units, with the exception in [Converted Knight](investigations.md#converted-knight). Religious units are an exception by design: the game removes them at the load into the Modern world
+  (rule 2m, see [World systems](../mechanics.md#world-systems)). Great people and Plague Physicians end as in the base
+  game ([U-GREAT-PERSON](engine-limits.md#u-great-person)).
 - **Units packed in a commander stay packed.** At the load of a new world, the game takes the packed units out of
   their army and puts them in the civ's cities: stacked in the capital when the civ has few cities, one per city
   otherwise. A packed unique unit that the game converts at the load (for example a Hoplite to a Swordsman) also
@@ -24,13 +25,58 @@ For what a player sees, read [Mechanics](../mechanics.md).
   go into the army in place of a packed unit of the same class and the same cost (for example one Warrior for
   another), and the packed unit stays in the city. A stronger packed unit goes back before a weaker garrison (a
   Swordsman before a Warrior: `army_transition.js`). In a test game through the Modern transition, all 20 packed units of 6 civs came
-  back into their armies (run 20261124-224126-w1; without the fix, none: 20261124-224407-w1). One case is still
-  open: at a civ change the game removes a unique unit of the previous civ that is packed in an army (for example a
-  Medjay), and no replacement comes back ([reproduction and controls](investigations.md#packed-unique-unit)).
-- The game also creates replacement units for some units ("shadows"). The mod uses a shadow only to
-  replace a unit that the game removed (for example a unique unit of the civ's previous civ). The
-  replacement keeps the removed unit's class, and it is the best unit of that class that the civ
-  can build in its own age.
+  back into their armies (run 20261124-224126-w1; without the fix, none: 20261124-224407-w1).
+- **The game removes packed unique units.** At a civ change the game removes a unique unit of the previous civ that is
+  packed in an army, instead of converting it (a Medjay: `army_transition.js`, 20261124-232601-w1; a Mamluk in a whole
+  game, 20261107-222452-w2, and a Keshig, 20261110-141728-w6). It also removes the packed unique units of a civ that
+  keeps its civ (Rome's two packed Legions, 20261206-220620-w1). Up to version 0.8.0 the Medjay, the Mamluk and the
+  Keshig did not come back. The game also
+  removes some unique commanders ([U-UNIQUE-COMMANDER](engine-limits.md#u-unique-commander)).
+- **Shadows and the shadow plan.** At the load the game writes replacement records ("shadows") for units. A shadow has
+  a domain, a core class, a class tag, an owner, a plot and an "in a commander" flag, but no unit type and no unit id.
+  In the records, a unit on the map leaves one shadow on its plot, a unique unit of the previous civ (kept or
+  converted) two on its plot, and a packed unit one shadow in its army and none on the map; a removed packed unique
+  unit leaves only that one. The mod uses a shadow only to replace a unit that the game removed. Since version 0.9.0
+  the shadow plan matches shadows to the kept units by plot and army; each shadow that no kept unit explains makes one
+  unit of its class, the best unit of that class that the civ can build in its own age. Up to 0.8.0 the step counted
+  two shadows for each unit of a unique type or its base type. A unit that left only one shadow then took the shadow
+  of a removed unit (the Medjay, the Keshig), and the extra shadows of a legacy civ's unique units made extra units
+  (U-TOT-SHADOW, for example 17 Swordsmen made for Rome's converted Chevaliers in iteration 20261029-150344). The
+  Mamluk left no shadow at all.
+- **The unit inventory (version 0.9.0).** At the age end the UI writes each player's units, a count per unit type, into
+  hidden narrative tags (`NARRATIVE_TAG_CA_INV_<unit>`, and `NARRATIVE_TAG_CA_INVSTAMP` with the ending world). The
+  game carries narrative tag points across the load. Left out: great people, Plague Physicians, and types that the
+  ending world does not keep (rule 2m's religious units). A record with a count that did not read back gets stamp 0
+  and is not used. At the load the transition script compares the record with the kept units by class (domain, core
+  class and the first shadow tag of the type; a unique unit counts as the base unit that it replaces). It makes
+  exactly the units missing in each class: first at a shadow that no kept unit explains (an army shadow first, so the
+  repack packs the unit), else at the capital or another city. The type is the recorded type when the civ may still
+  have it (a generic type, a unique unit of its own civ or of its legacy civ), else the type of the game's own
+  conversion, else the best unit of the class. A lost commander comes back first, on its army's plot: the civ's own
+  unique commander for a civ that kept its civ, else the commander that the game's conversion gives (the new civ's
+  unique commander only when the civ may have it). A unit that left no shadow comes back too, and a shadow left over
+  makes nothing. The record is used once, then cleared. Records: `INVREC` (UI.log), `INVENTORY` and `INVRESTORE`
+  (Scripting.log).
+- **Commander promotions (version 0.9.0).** With the inventory the UI also records up to 8 unique commanders per player
+  in 8 slots of 5 narrative tags (`NARRATIVE_TAG_CA_CMD<k>_<A..E>`): the unit id, the promotions as bits (the promotion
+  tables are the same in every world), the level, stored points and commendations, the XP and the plot. Base
+  commanders are not recorded: the game never removed one. Two engine facts decide how the load matches slots to
+  commanders: the load can give a unit a new id, also in the low 16 bits (20261207-013548-w1: the recorded Legatus had
+  low id 3 before the load and 4 after it, and 3 then belonged to another Legatus), and a kept commander can gain a
+  level at the load (20261207-021218-w1: a kept Legatus at level 8 with 60 XP came back at level 9 with 15 XP, with
+  its promotions). So each kept commander takes the slot of its domain that fits best: the same type (or, after a civ
+  change, the same base commander), the same promotions, the nearest level, plot and XP. The slots left are the lost
+  commanders. The inventory makes each one on its army's plot, and the transition script gives back its level and XP
+  with `Units.changeExperience` (`CMDRESTORE` records; in the whole game 20261207-005046-w3, an AI Legatus recorded at
+  level 2 with 44 XP came back at level 0 and was set to level 2 with 44 XP). On the local player's turn the UI then
+  applies the recorded promotions one at a time, prerequisites first and commendations last. It skips a promotion that
+  the unit already has, logs one that the game refuses with the game's reasons (for example no point left because the
+  player spent them first), and clears the slot (`CMDPROMO` records). An AI player spends the restored points itself.
+  Proof: `commander_promos.js` (20261207-022947-w1).
+- **Single player only.** The UI writes the inventory: a direct change of the game state that, in multiplayer, each
+  client would make on its own. A gameplay script cannot write it instead: in a probe game the game did not run a
+  mod's `ScenarioScripts` file (20261206-222846-w1). In multiplayer, in a game saved before 0.9.0 until its next age
+  end, and for a record with stamp 0, the shadow plan decides alone.
 
 ## Resources
 
@@ -78,8 +124,9 @@ trees do not live across ages. In this mod they do.
   the rows: 21 to 23 per world, on about 20 techs and civics.
 - **Not changed:**
   - Grants (a free Merchant, Army Commander or Settler; the science points of Social Class) are left as
-    they are. Whether a civ at the first level gets one again at a transition is an open check
-    ([Known limits](../known-limits.md#open-checks)).
+    they are by this rule. The victory points were given again at each transition; rule 2p now counts them only
+    in the node's own world age ([World systems](#world-systems)). Whether a unit grant at the first level comes
+    again is an open check ([Known limits](../known-limits.md#open-checks)).
   - The **settlement cap** is the opposite case. The game carries the cap number across a transition by
     itself (the base game gives each age a minimum, not a reset). So a mastered tech keeps its +1 without
     any bonus attached. An unlock at the level the civ has now is attached again at each load, on top of
@@ -87,6 +134,14 @@ trees do not live across ages. In this mod they do.
     +1 that the mastery gives (Mass Production). So each civ gains settlement cap at each transition: 2
     to 5 and 5 to 10 in one whole game. This is a known limit (U-CAP-AGAIN in
     [Known limits](../known-limits.md#engine-limits)), in every version so far.
+- **A node may not have a lower max depth in a later world.** At a world load the game resets a node whose depth is
+  above the new world's max depth to depth 0, with no progress. The Gauls DLC adds Iron Working's only depth-2 row
+  (the Vix wonder) to the Antiquity world. Up to version 0.8.0 the later worlds had max depth 1, and every civ that
+  had mastered Iron Working lost the node at the Exploration load (runs 20261206-220345-w3 and -w5, the first games
+  with the Gauls DLC in use; `dlc_node_depth.js` on a build without the DLC copies: depth 0, max 1, 20261206-233658-w1).
+  Since version 0.9.0 the DLC copies (rule 2o) bring the row into the later worlds, and the build check
+  `check_node_depths` stops a build where a node has a lower max depth in a later world, in any DLC set. Rule 2n's
+  rows for copied DLC nodes load only with their DLC.
 - Proof: `scenarios/mastery_unlocks.js` (normal research), `scenarios/mastery_census.js` (every row on the
   joined trees, both transitions) and `scenarios/update_051.js` (a game saved with 0.5.1); see
   [Testing](../testing.md). A game
@@ -121,6 +176,31 @@ needs the same data row to convert the commander at a civ change (iterations 202
 When a civ takes a new civ, a unit of one of the 9 pairs is not converted: the game removes it. Its
 shadow then makes the base unit (a Sokeman comes back as a Settler, a Mandarin as a Merchant), as the
 base game does for a removed unit.
+
+**DLC content of other ages (rule 2o, version 0.9.0).** The content of the other ages comes from the DLC too, not
+only from the base game. Each DLC group of another age is copied into its own action group of the world, which loads
+only when the DLC is in use (`ModInUse`), together with each DLC that the group's own condition names. So a game sees
+a DLC's content in another world exactly when it sees that content in the DLC's own age. The same gates as for base
+content then lock it per civ. Left out of the copies: the systems (as for base content), the DLC's narrative-story
+game effects (definitions that nothing attaches), and files with no row left. Up to version 0.8.0 the mod copied only
+the base game's content (U-DLC-EARLIER):
+
+- A DLC civ's unique units of an earlier age had no data in the later worlds. At a civ change the game converted or
+  removed them, the shadow step did not see them as unique units, and extra units came back (Bulgaria to Prussia, 7
+  Boyars: 6 cavalry and 1 siege extra, 20261204-015847-w2; Assyria to Inca, 1 siege extra, 20261204-021008-w5).
+- A later-age DLC wonder had no row in an earlier world (the Battersea Power Station in the Exploration world), and
+  an earlier-age DLC wonder had no unlock row in a later world (the Mausoleum at Halicarnassus), so no civ could
+  start it there.
+- With the Gauls DLC, a mastered Iron Working was lost at the Exploration load ([Masteries](#masteries)).
+- With the Assyria DLC, the Antiquity techs unlocked Assyria's codex (`MOD_AQ_CODEX_REDUX`) in the Antiquity world and
+  the base codex in the later worlds. Now every world has Assyria's codex and relic unlocks.
+- Catch-up Research did not cover the civ trees of earlier DLC civs. Now their nodes have their own catch-up groups,
+  which load only with the DLC.
+
+Build checks, each refused by `--package`: `check_dlc_scope` (each DLC set loads exactly the copy groups whose DLC are
+all in it), `check_dlc_own_rows` (a DLC alone keeps every row that the mod copies for it, also a row left out because
+the world already had it), `check_node_depths` (above) and `check_dlc_sets` (no load issue or foreign-key violation in
+any of the 97 DLC sets).
 
 ## Ocean travel
 
@@ -202,6 +282,27 @@ These systems stay with the world age and start at the world transition, as in t
 - the age's growth curve and balance values.
 
 A leading civ therefore cannot score the next age's legacy paths before the world reaches that age.
+
+**Effects of a world system count only in their own world age (rule 2p).** The mod puts the content of every age into
+every world, and its joined trees live across worlds. Two kinds of effect would then count where the base game never
+counts them:
+
+- **Victory points of a tree node.** At each world load the game attaches again the unlock rows of each node's current
+  depth, and a victory point grant adds its points again. Up to version 0.8.0 every civ had Literacy's +2 science
+  victory points three times by the Modern world, and each mastered Exploration tech twice (the victory point entries
+  of the Modern test saves of 0.3.0 to 0.7.0). Now each of the 15 victory point rows of the trees names a copy that
+  needs the world age of the node's own age (the base game guards its persistent wonder grants the same way). A node
+  done in its own world gives its points once; a node done in an earlier world gives them at the load of its own world;
+  a node done in a later world gives none, as in the base game, where the tree is gone by then.
+- **Treasure fleets.** The effects that make treasure fleets (automatic treasure fleets of the Inca, Songhai and Havana
+  Harbor, the espionage and diplomacy actions that spawn them, narrative rewards that grant one, the belief that turns
+  them into relics) are Exploration data. Their copies in the Antiquity and Modern worlds need the Exploration world.
+  The yields of treasure resources (the Pirate Republic's Haven, a kept resource of rule 2j) are not on this list and
+  count in every world.
+
+The rule finds the effects by type in the game data, so a DLC's rows are included; an effect that looks like one of
+these systems but is in no list stops the build (`check_world_system_rows` also stops it when a victory point row has
+no copy). Saved games: see [From 0.8.0 to 0.9.0](../saved-games.md#from-080-to-090).
 
 **Projects that feed a world system (rules 2k and 2l).** 11 projects give victory points, or a legacy path or a
 victory of their age requires them. The game forgets which projects a civ completed at each world transition, so up

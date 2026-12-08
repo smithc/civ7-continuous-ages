@@ -71,6 +71,11 @@ in 34 test games, Greece took Mongolia behind its gate and had no Army Commander
 Breakthrough. The same data row lets the game convert the unique commander to an Army Commander, with
 its promotions, when the civ later takes a new civ. Without the row the commander was lost.
 
+The game also removes some unique commanders at a load, with their promotions. A civ that keeps its civ
+loses its own unique commander almost every time (Rome's Legatus, Persia's Hazarapatis). Since version
+0.9.0 the mod makes the commander again in single player, with its level, XP and promotions
+([U-UNIQUE-COMMANDER](reference/engine-limits.md#u-unique-commander)).
+
 ### Keeping your civ (Test of Time)
 
 A civ can keep its civ at a world transition. It then gets the new age's Test of Time civic tree when
@@ -84,9 +89,11 @@ civ's unique units, buildings and improvements. A legacy civ is civ content, so 
 only when the civ also has the Breakthrough tech of that age. Syncretism works only in its own world
 age: the old Test of Time tree stays in later worlds, but its Syncretism does not give a second
 legacy civ there. So a civ gets at most one legacy civ per age, as in the base game. Up to version
-0.2.1 the Test of Time tree was locked, so no civ got a legacy civ.
-Known limit: at the next load the mod can give the civ extra units for its legacy unique units
-(U-TOT-SHADOW, see [Known limits](known-limits.md)).
+0.2.1 the Test of Time tree was locked, so no civ got a legacy civ. Open check: in two test games an AI
+civ built a legacy civ's unique item before its Breakthrough, so the gate has a hole that is not fixed
+in 0.9.0 ([Legacy civ building](reference/investigations.md#legacy-civ-building)).
+Up to version 0.8.0 the mod could give the civ extra units for its legacy unique units at the next
+load (U-TOT-SHADOW). Since 0.9.0 the unit inventory makes only the units that are missing (single player).
 
 When you play, the civ choice screen lists your current civ as a valid choice.
 
@@ -140,6 +147,9 @@ Breakthrough, then the Zamindar). Up to version 0.3.0 it could not (a player rep
   Exploration civic Breakthrough gets the Exploration civics.
 - Exploration world systems (treasure fleets and the Distant Lands' treasure resources, Exploration
   legacy paths) do not start. Antiquity legacy paths and crises run as in the base game.
+- A civ in Exploration before the world gets no treasure fleets from its abilities (for example the
+  Inca's Qhapaq Nan, Songhai's Kanta, Havana Harbor) until the world reaches Exploration. The
+  ability's text in the game does not say this.
 - A civ can even research the Modern Breakthrough in the Antiquity world, if it gets that far.
 
 ### Exploration world

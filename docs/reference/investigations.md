@@ -31,9 +31,13 @@ the science points of Shipbuilding's mastery and of Social Class), one populatio
 civ get such a grant again at each transition? One indication against it for units: in the census run
 20261111-134323-w1, slot 0 had Code of Laws at its first level and one Merchant at both loads (`RELOADUNITS`), so the
 first load gave no second Merchant. The unit grants are "run once" modifiers. The victory point unlocks are not (as
-the settlement cap unlock is not): they are the likely repeaters. Rule 2n leaves all grants as they are. Next: a
-scenario that reads the science points of the next age before and after a transition, with Social Class at its first
-level.
+the settlement cap unlock is not). Rule 2n leaves all grants as they are.
+
+The victory points do repeat (2026-12-06, from saves): the Modern test saves of 0.3.0 to 0.7.0 hold Literacy's entry
+three times per civ (its Antiquity turn, turn 1 of the Exploration world, turn 1 of the Modern world), and the
+mastered Exploration techs twice (the victory point entries of each civ in the save). Rule 2p (0.9.0) gates these rows to the
+node's own world age ([World systems](mechanics.md#world-systems)). Still open: whether a run-once grant (a unit, a
+great work) is given again at a load.
 
 ## Settlement cap
 
@@ -53,7 +57,9 @@ that this does no harm is tested for the deep-ocean protection only. The 5 to 7 
 them the Pirate Republic combat bonus) were not run in a game. Also not run: a game without the DLC of such a civ
 tree (Assyria, Pirate Republic). The mod then still defines the copies, and a copy's requirement names a tech or
 civic that the game does not load; the offline check loads every DLC set with no issue, and no unlock names such a
-copy. The copies are made at build time from the game's data, as all content of other ages is.
+copy. The copies are made at build time from the game's data, as all content of other ages is. Since 0.9.0 the rows
+for DLC nodes that rule 2o copies into other worlds load only with their DLC; the rows in the DLC's own world are as
+before (0.8.0 saves name them).
 
 ## AI after debug grants
 
@@ -82,32 +88,15 @@ civic of Mexico's own tree (`NODE_CIVIC_MO_MEXICO_PLANES_POLITICOS`). Cause not 
 touch this path (the same suite passed in 0.4.0 with another game). Next: a scenario with a Time-Tested civ and
 that legacy choice.
 
-## Packed unique unit
-
-**A unique unit of the previous civ lost at a civ change (regression 2026-11-07).** In the Marathon run
-20261107-222452-w2, Abbasid changed to Qajar at the Modern load (civ age Exploration). Its one Mamluk was removed,
-and the game left no shadow for it, so the mod's shadow step made no replacement (`LOST UNITS FAIL`, one
-cavalry). In earlier runs Mamluks were converted to Coursers one for one. Cause not known (perhaps a unit in an
-army); up to 0.6.0 the transition script did not change since 0.4.0.
-
-**Reproduced on 2026-11-24 (game 1.5.1.41), cause narrowed:** the trigger is a unique unit of the previous civ that
-is packed in an army when the civ changes. `army_transition.js --set CAPack=MEDJAY+SLINGER` (Egypt to Hawaii): the
-game removed the packed Medjay instead of converting it to a Warrior, and slot 0 had 4 land military units instead
-of 5 (run 20261124-232601-w1; the same with the 0.6.0 behavior, `--disable-rule army`: 20261124-231354-w1). With the
-Medjays outside the army, both became Warriors and nothing was lost (232351-w1). The removed unit leaves a shadow in
-the army, but the shadow step's double count of the base type (Warrior) takes it, so no replacement is made. A fix
-needs the shadow step to match shadows to units by plot: a converted unit leaves two map shadows on its own plot,
-and a packed unit only its shadow in the army (`ARMIES` records of 20261124-232919-w1 and 224126-w1). Not fixed in
-0.7.0.
-
-A second case on game 1.5.1 (0.5.1 regression, run 20261110-141728-w6, seed 2002): Mongolia changed to Qajar at
-the Modern load (civ age Modern). Its one Keshig was removed with no replacement (`LOST UNITS FAIL`, one cavalry).
-At the same load the game converted its 4 Cuirassiers to Qajar's Ghilman. Both cases are a change to Qajar, and
-both `SHADOWS` records have `made` 0, no `unmatched` shadow and `otherTag` 1. So the game did leave a shadow, and
-a kept unit took it. A likely cause (not proven): `caDoubleShadowTypes` counts two shadows for each unit of a
-unique type of the new civ, but a Ghilman that was a Cuirassier before the load left only one shadow. The 4
-Ghilman then take 8 cavalry shadows (`keptBy` cavalry 10 = 4 x 2 + Knight + Lancer), the Keshig's shadow among
-them. Next: a scenario with a civ that changes to Qajar while it holds Cuirassiers and a unique unit of its old civ.
+**A second case: a hole in rule 5j (2026-12-06, not fixed in 0.9.0).** In the default-setup run 20261206-231242-w3
+(seed 1001), Hawaii (Jose Rizal, civ age Exploration, civic age Modern, kept its civ) started Siam's unique
+improvement Bang in the Modern world on turn 86 at full cost (LEAK FAIL). Siam is one of Jose Rizal's Syncretism
+civs, and the improvement's only unlock is a civic of Siam's tree; no other row grants it. Hawaii completed the
+Antiquity Test of Time's Syncretism again on Modern turn 22 (its Antiquity tree came back in the Modern world) and
+the Modern Syncretism on turn 68. Rule 5j should have blocked both: the first is not in its own world age, the
+second needs the Modern tech Breakthrough. Which grant gave Siam, and why the gate let it through, is not known
+(likely the first). Other cross-civ unique items in that run have the same route (Iceland's Thing for Rome, Chola's
+Kalam for Maurya). The test report's LEAK FAIL is rule 5j's proof, and it is right.
 
 ## Race triumph set
 
@@ -141,49 +130,3 @@ Time-Tested civs (iteration 20261031-121009), the AI civ Ming (an Exploration ci
 Antiquity) took Mississippian, an Antiquity civ, in the Exploration world. The AI mode Mirroring
 should switch to a civ of the new age or keep the civ. Not yet compared with the base game; the
 mod does not change the civ choice. The test reports it as `CIV CHOICE FAIL`.
-
-## U-TOT-SHADOW
-
-**Extra units from legacy-civ unique units (U-TOT-SHADOW).** A civ that keeps its civ can adopt a
-"legacy" civ of the new age with the Test of Time civic Syncretism (`MOD_SYNCRETISM`,
-`EFFECT_PLAYER_GRANT_SYNCRETIC_CHOICE`), with that civ's traits (`LegacyCivilizationTraits`), and
-can build that civ's unique units (rule 5j: after the civ's Breakthrough tech). New in version
-0.3.0: up to 0.2.1 the Test of Time tree was locked, so no civ got a legacy civ. At the
-next load the game converts those units to their base types and leaves two shadows for each. The
-mod's shadow step counts two shadows only for the unique units of the civ's own civs, so the extra
-shadows make new units. Iteration 20261029-150344: Rome (legacy Norman), 17 Chevaliers, then 15
-converted and 17 Swordsmen made (retagged to Rome's infantry class). Iteration 20261029-152811:
-Egypt (legacy Majapahit), 7 Cetbang converted to Cogs, and 6 Cogs made. A civ of a later age played
-from the start (Time-Tested) has the Antiquity Test of Time tree, so it can also take an Antiquity
-legacy civ: iteration 20261031-125020, Inca (legacy Mississippian), 4 Burning Arrows converted to
-Archers and 4 Warakaq made. Such a Time-Tested civ can then change civ at the transition and has
-the same extra shadows: iteration 20261107-221556-w6, Norman (legacy Rome) to Ming, 2 Legions
-converted to Spearmen and 2 Coursers made. A fix must know the
-legacy civ, or which units the game converted, at the load. The test report names it as
-`KNOWN LIMIT (U-TOT-SHADOW)`, only up to the number of legacy unique units gone (for a civ that
-changed civ, not counting its previous civ's own unique units), so any other duplicate still fails.
-
-## U-DLC-EARLIER
-
-**DLC content of an earlier age is not in the later worlds.** The mod copies the content of the
-other ages from the base game only (`other_age_groups(base_mods, ...)` in `build_mod.py`, the same
-since 0.1.0). A DLC civ's own content of an earlier age, for example Assyria's unique unit Magarru
-(`DLC/assyria`, `units.xml`, loaded in Antiquity only), is therefore not in the Exploration world.
-At the transition the game replaces such a unit, and an extra unit can come back. Iteration
-20261029-204508: Assyria (to Inca) had one Magarru and got a Courser and a Horseman. Iteration
-20261031-121009: Bulgaria (to Prussia) had one Boyar; the Modern world has no Boyar data, so the
-shadow step did not see it as a unique unit and made an extra Mortar. Iteration 20261031-152452:
-Bulgaria (to Prussia) had 7 Boyars and got 5 extra units. The test report names this case as
-`KNOWN LIMIT (U-DLC-EARLIER)`, only for a civ that changed civ and only up to the number of such
-unique units gone, so any other duplicate still fails. Other DLC content of an earlier age (unique
-buildings, civic trees) was not checked. To be fixed in a later version: copy the DLC content of the
-other ages too.
-The same holds for DLC wonders, in both directions (an offline query of the game data with and without DLC,
-2026-11-24). A DLC wonder's unlock rows load only in its own world age. A later-age DLC wonder does not exist in an
-earlier world at all: for example the Battersea Power Station (Great Britain DLC, Electricity's mastery) loads only
-from the Modern world on, so a Modern civ cannot build it in the Exploration world. An earlier-age DLC wonder
-exists in the later worlds but has no unlock row there (for example the Mausoleum at Halicarnassus, Iron Working,
-and the Globe Theatre, Sovereignty), so most likely no civ can start it there (not tested). When the world reaches
-a later-age DLC wonder's age, a civ that completed the node in an
-earlier world can build it at once (`dlc_wonder_world.js`, 20261124-222059-w1). A player report of 2026-11-14 (the
-Battersea Power Station "disappeared") was not reproduced with this test.

@@ -14,6 +14,12 @@ operations that the game's screens and its FireTuner panels send.
 
 Note: the game opens this port on all network interfaces (0.0.0.0). That is the base game's behavior.
 
+The game's inspector server never answers a WebSocket frame whose whole length (header, mask and message) is 1 to 8
+bytes more than a multiple of 8192 (measured 2026-12-07 on game 1.5.1: messages of 8185 to 8192 and 16377 to 16384
+bytes timed out; 8184, 8193, 16376 and 16385 did not). `live.py` adds spaces after the JSON text of such a message.
+Before this, a scenario phase of that size timed out every time with no check in the log (`dlc_units_transition.js`,
+runs 20261207-051346-w1 to 064929-w1).
+
 Facts that a scenario must respect (live tests of 2026-11-07, worker 1; game 1.5.1 facts of 2026-11-10, worker 4;
 modifier facts of 2026-11-11, worker 1):
 
@@ -144,7 +150,12 @@ changed after it. Reason: on 2026-11-07 a failed install went unseen, and a nega
 - [ocean_cross_world.js](#ocean_cross_worldjs)
 - [deep_ocean_turn.js](#deep_ocean_turnjs)
 - [army_transition.js](#army_transitionjs)
+- [inventory_store.js](#inventory_storejs)
+- [inventory_restore.js](#inventory_restorejs)
+- [commander_promos.js](#commander_promosjs)
 - [dlc_wonder_world.js](#dlc_wonder_worldjs)
+- [dlc_units_transition.js](#dlc_units_transitionjs)
+- [dlc_node_depth.js](#dlc_node_depthjs)
 - [ocean_land.js](#ocean_landjs)
 - [distant_land.js](#distant_landjs)
 - [distant_loaded.js](#distant_loadedjs)
@@ -163,6 +174,7 @@ changed after it. Reason: on 2026-11-07 a failed install went unseen, and a nega
 - [religion_lagging.js](#religion_laggingjs)
 - [mastery_unlocks.js](#mastery_unlocksjs)
 - [mastery_census.js](#mastery_censusjs)
+- [world_system.js](#world_systemjs)
 - [update_051.js](#update_051js)
 - [make_save_051.js](#make_save_051js)
 - [probe_disable.js and probe_disable_gate.js](#probe_disablejs-and-probe_disable_gatejs)
@@ -214,7 +226,37 @@ Rule 6: past the gate, a ship ordered across deep ocean stops on the first deep-
 
 **Setup.** Egypt; `StartAge=AGE_EXPLORATION CAFleet=1`
 
-Units packed in a commander (a player report of 2026-11-13), build `--age-points 8 --fast-test 0.01`. An Army Commander packs a Warrior and two Slingers in the Antiquity world (two Warriors in the Exploration world); a Warrior stays on the map, 3 or more plots away ("pack army" takes the units next to the commander); slot 0 then only ends its turns to the age end (with `caLive.advance` the AI unpacked the army). In the next world the army holds as many units as before, of the same classes, with no plot of their own (a packed unit's location is -9999, -9999); slot 0 has as many land military units as at the age end (no extra unit, none lost); the loose Warrior kept its plot (control). `StartAge=AGE_EXPLORATION CAFleet=1`: a Fleet Commander packs two Cogs as well, through the Modern transition. Before the fix: the army came back empty and the Warriors stood in the capital (20261124-221155-w1, an earlier form of the scenario whose setup checks wanted a count of 3 for an army of 2). Passed: 20261124-233907-w1 (Antiquity) and 234027-w1 (fleet; the `ARMIES` records: 20 packed units of 6 civs, all back); with the fleet's second ship a Carrack (several class tags) and the final repack (9e00cf3): 20261125-034049-w1 and 034221-w1 in the set 20261125-032604. `CAFar=1` (not in the list): the commander 6 plots from the capital (20261125-010838-w7). `StartAge=AGE_EXPLORATION CAPack=SWORDSMAN+SWORDSMAN CAGarrison=1 CAGarrisonType=WARRIOR`: an older Warrior garrison stands on the capital's plot, where the game puts the packed units; the army must hold the same unit types as before, and the garrison must stay (unit ids are matched by their low 16 bits: the load can renumber the high part, 20261125-105727-w1). With the earlier ranking the garrison went into the army in place of a Swordsman (20261125-110820-w1); with the stronger unit first: passed (111349-w1). With two Warriors of the same cost (`CAGarrison=1` only, not in the list) the garrison still goes into the army (110237-w1; known limit U-ARMY-GARRISON). The three entries on the final code: 20261125-111057-w1, 111216-w1, 111349-w1. `CAPack=MEDJAY+SLINGER` (not in the list) reproduces an open known limit: a packed unique unit of the previous civ is lost at a civ change (20261124-232601-w1).
+Units packed in a commander (a player report of 2026-11-13), build `--age-points 8 --fast-test 0.01`. An Army Commander packs a Warrior and two Slingers in the Antiquity world (two Warriors in the Exploration world); a Warrior stays on the map, 3 or more plots away ("pack army" takes the units next to the commander); slot 0 then only ends its turns to the age end (with `caLive.advance` the AI unpacked the army). In the next world the army holds as many units as before, of the same classes, with no plot of their own (a packed unit's location is -9999, -9999); slot 0 has as many land military units as at the age end (no extra unit, none lost); the loose Warrior kept its plot (control). `StartAge=AGE_EXPLORATION CAFleet=1`: a Fleet Commander packs two Cogs as well, through the Modern transition. Before the fix: the army came back empty and the Warriors stood in the capital (20261124-221155-w1, an earlier form of the scenario whose setup checks wanted a count of 3 for an army of 2). Passed: 20261124-233907-w1 (Antiquity) and 234027-w1 (fleet; the `ARMIES` records: 20 packed units of 6 civs, all back); with the fleet's second ship a Carrack (several class tags) and the final repack (9e00cf3): 20261125-034049-w1 and 034221-w1 in the set 20261125-032604. `CAFar=1` (not in the list): the commander 6 plots from the capital (20261125-010838-w7). `StartAge=AGE_EXPLORATION CAPack=SWORDSMAN+SWORDSMAN CAGarrison=1 CAGarrisonType=WARRIOR`: an older Warrior garrison stands on the capital's plot, where the game puts the packed units; the army must hold the same unit types as before, and the garrison must stay (unit ids are matched by their low 16 bits: the load can renumber the high part, 20261125-105727-w1). With the earlier ranking the garrison went into the army in place of a Swordsman (20261125-110820-w1); with the stronger unit first: passed (111349-w1). With two Warriors of the same cost (`CAGarrison=1` only, not in the list) the garrison still goes into the army (110237-w1; known limit U-ARMY-GARRISON). The three entries on the final code: 20261125-111057-w1, 111216-w1, 111349-w1. The three entries with the unit inventory (0.9.0): 20261206-231613-w1, 231739-w1, 231922-w1.
+
+Entries for the unit step of 0.9.0 (in the list since 0.9.0). The army's types are checked against what the game's conversion gives: at a civ change a unique unit of the previous civ becomes its base type, or the new civ's unique version of it; a civ's own unique unit stays as it was.
+
+- `CAPack=MEDJAY+SLINGER` (Egypt to Hawaii): the game removes the packed Medjay (on 0.8.0 it was lost: 20261124-232601-w1). With the unit inventory the army holds a Warrior and the Slinger, and slot 0 has as many land military units as at the age end (passed 20261206-231217-w1).
+- `CAPack=MEDJAY+SLINGER CANoInventory=1`: the age-end record is off, so the shadow plan alone decides, as in multiplayer. Passed (20261206-231344-w1); negative control below.
+- `Player0Civ=CIVILIZATION_ROME CAPack=LEGION+LEGION CACommander=LEGATUS CACivMode=AGE_TRANSITION_CIV_SELECTION_MODE_PERSISTENCE`: Rome keeps its civ, and the game removes its two packed Legions. The army holds two Legions again, and the commander is a Legatus (passed 20261206-234012-w1, with Bronze Working granted so that the civ may have Legions). The shadow plan alone also passes this entry (`--disable-rule inventory`, 20261206-234145-w1), so it does not tell the two apart. In these runs the game kept the Legatus: no scenario makes the game remove a commander. The restore of a lost commander is seen in whole games (`INVENTORY` deficit `LAND/COMMANDER`, see the [0.9.0 record](../releases/0.9.0.md)).
+
+## inventory_store.js
+
+[inventory_store.js](../../generator/scenarios/inventory_store.js)
+
+**Setup.** Egypt, `--age-points 8 --fast-test 0.01`
+
+The unit inventory's record (rule 2c, 0.9.0). Antiquity world: the build has the inventory's narrative tag rows; the UI has both `Identity` tag calls; the writer writes, and slot 0's tags read back (stamp 1, one count per unit type). Then every player's record is cleared again, so that only the age-end write can pass the next phase. Exploration world: for every major player the stamp reads 1 (its age-end write survived the load), every count reads 0 (the transition script read the record and cleared it), and slot 0's military units by class are the counts of the age end. Passed: 20261206-231108-w1. `CANoWrite=1` (the writer off) passes by construction; the real control is `--disable-rule inventory` (below). `--manual` runs it in a normal game, with a person at the age-end screens: not run.
+
+## inventory_restore.js
+
+[inventory_restore.js](../../generator/scenarios/inventory_restore.js)
+
+**Setup.** Egypt, `--age-points 8 --fast-test 0.01`; `CAExtra`
+
+A unit that the load loses with no shadow (the Mamluk case of 20261107-222452-w2). No script call can remove a kept unit at the load, so a test hook adds one unit (`CAExtra`, default Warrior) to slot 0's age-end record: for the transition script this is a recorded unit that the load did not keep and that left no shadow. Exploration world: slot 0 has one unit more of that class than at the age end, made at a city, and every other class is the same. It proves the restore path in a real game, not the engine's removal of a unit. Passed: 20261206-220751-w1, 231507-w1.
+
+## commander_promos.js
+
+[commander_promos.js](../../generator/scenarios/commander_promos.js)
+
+**Setup.** Rome with `CACivMode=AGE_TRANSITION_CIV_SELECTION_MODE_PERSISTENCE`, `--age-points 8 --fast-test 0.01`
+
+Commander promotions (rule 2c, 0.9.0). Antiquity world: slot 0 gets the Legatus's unlock node and a Legatus, XP from the UI, and two promotions (Mobility, then Harassment); slot 0 ends its turns to the age end, and the UI records the commander. The game kept this Legatus in every run (20261207-010701-w1, 011116-w1, 021218-w1), so the real commander is only a continuity check. The proof is a second case that always applies: a test hook of the checks build (`caCommanderTestExtra`, not in the player's build) records one more Legatus for slot 0, at level 2 with 20 XP and the same two promotions, on a free plot near the capital, with an id that no unit has. The load "loses" it. Exploration world: a commander stands on the recorded plot, with the recorded level, at least the recorded XP, and both promotions, which the UI applied on the local player's turn. Records: `CMDRESTORE` (level and XP before and after `Units.changeExperience` in the transition script) and `CMDPROMO` (promotions applied and refused). Passed: 20261207-022947-w1. The runs before it (20261207-013548-w1, 013841-w1, 015543-w1, 015901-w1, 021218-w1, 021719-w1) failed on a slot-matching error by unit id, fixed (see [Units](mechanics.md#units)). `CAExpect=none` is the form for the negative control (below).
 
 ## dlc_wonder_world.js
 
@@ -223,6 +265,24 @@ Units packed in a commander (a player report of 2026-11-13), build `--age-points
 **Setup.** Egypt, Exploration start
 
 A player report of 2026-11-14 (the Battersea Power Station "disappeared", with another mod), not reproduced, build `--age-points 8 --fast-test 0.01`, `StartAge=AGE_EXPLORATION`, needs the Great Britain DLC. The DLC loads the wonder and its unlock only from the Modern world on. Electricity researched to its mastery in the Exploration world; in the Modern world the wonder can be started (no lock). Controls: the base game's Laboratory of the same node in both worlds; a Modern wonder whose node slot 0 lacks (Hermitage) shows `Locked`. The lock signal is the query's `Locked` field or a node in `NeededUnlock` (a probe on 2026-11-24; an earlier form read only `NeededUnlock` and could not show a lock: 20261124-221312-w1). Passed: 20261124-222059-w1.
+
+Rule 2o (0.9.0, also needs the asia-wonders DLC), in the Exploration world: the Battersea Power Station has a row and an unlock row (the DLC copies); before the Modern Breakthrough it cannot be started; after the Breakthrough and Electricity's mastery it needs no unlock (content follows the civ). The Mausoleum at Halicarnassus, an earlier-age DLC wonder, needs no unlock after Iron Working (up to 0.8.0 it had no unlock row there). Passed: 20261206-224949-w1. Negative control below.
+
+## dlc_units_transition.js
+
+[dlc_units_transition.js](../../generator/scenarios/dlc_units_transition.js)
+
+**Setup.** Bulgaria with `StartAge=AGE_EXPLORATION`; Assyria with `StartAge=AGE_ANTIQUITY`; `--age-points 8 --fast-test 0.01`; needs the civ's DLC. The keep-civ rows add `CACivMode=AGE_TRANSITION_CIV_SELECTION_MODE_PERSISTENCE` and `CAExpectCase=kept`: the case is then a check, so the row fails when the game changed the civ (the result names the mode and the case)
+
+Rule 2o (U-DLC-EARLIER up to 0.8.0): a DLC civ's unique units of an earlier age through a world transition. Phase 1: slot 0 gets the next Breakthrough, one unit of each of its unique land military types stands next to the capital, and slot 0 ends its turns to the age end. The automation game makes the transition and chooses slot 0's next civ. Phase 2 names the case that happened (a civ change, or the civ kept) and tests: as many land military units as at the age end, of the same classes (no extra unit from a shadow, none lost); the unique types are in the new world's data; a kept civ keeps the units with their own types. Passed, both with a civ change: Bulgaria to Meiji, 3 Boyars (one of each type) became a Courser, a Knight and a Lancer (20261206-233356-w1); Assyria to Sengoku (20261206-233535-w1). The keep-civ case has no passing run yet. A first form in a normal game (`--manual`) lost its page at the age end (20261206-225401-w1, 225524-w1, 225633-w1). Negative control below.
+
+## dlc_node_depth.js
+
+[dlc_node_depth.js](../../generator/scenarios/dlc_node_depth.js)
+
+**Setup.** Egypt, `--age-points 8 --fast-test 0.01`; `CAExpect`; needs the Gauls DLC
+
+Rule 2o and `check_node_depths`: the Gauls DLC adds Iron Working's only depth-2 row (the Vix wonder) to the Antiquity world. Antiquity world: Iron Working has the depth-2 row and max depth 2; Iron Working and Engineering (the control: max depth 2 in every world) are researched the normal way to their mastery. Exploration world: Iron Working is still at depth 2 and its max depth reads 2; Engineering is at depth 2. Passed: 20261206-233238-w1. `CAExpect=lost` is the form for the negative control (below).
 
 ## ocean_land.js
 
@@ -286,7 +346,7 @@ Rule 2g: a Swordsman cannot upgrade to a Man-at-Arms before the gate; after the 
 
 **Setup.** Egypt, `StartAge=AGE_EXPLORATION`
 
-Rule 2j: on turn 1 of an Exploration game, Hides (valid only in Antiquity) put on the Camp plot of the capital's Ivory and assigned gives its Antiquity effect (+3 Production). Controls: Ivory unassigned, then put back and assigned, changes the yields. Passed in 20261107-142234-w1. A resource counts only when assigned, and in these test games assignment is open only on turn 1, so the scenario does not end a turn. Game 1.5.1: the scenario builds the Camp again after `setResource` (so that Hides joins the player's resource pool), and measures the effect as the loss when Hides is unassigned again (the rebuilt Camp changes the yields too). Passed on 1.5.1 in 20261110-152726-w4 (−3 Production); the first 1.5.1 run, before the change, could not assign Hides (20261110-143337-w4). On game 1.5.1.41 with 6 games at once, the control's unassign did not happen twice (20261125-025320-w1, 035702-w1); the step now sends it up to 3 times and records the game's pre-check (20261125-045306-w7 PASS under load).
+Rule 2j: on turn 1 of an Exploration game, Hides (valid only in Antiquity) put on the Camp plot of the capital's Ivory and assigned gives its Antiquity effect (+3 Production). Controls: Ivory unassigned, then put back and assigned, changes the yields. Passed in 20261107-142234-w1. A resource counts only when assigned, and in these test games assignment is open only on turn 1, so the scenario does not end a turn. Game 1.5.1: the scenario builds the Camp again after `setResource` (so that Hides joins the player's resource pool), and measures the effect as the loss when Hides is unassigned again (the rebuilt Camp changes the yields too). Passed on 1.5.1 in 20261110-152726-w4 (−3 Production); the first 1.5.1 run, before the change, could not assign Hides (20261110-143337-w4). On game 1.5.1.41 with 6 games at once, the control's unassign did not happen twice (20261125-025320-w1, 035702-w1); the step now sends it up to 3 times and records the game's pre-check (20261125-045306-w7 PASS under load). Since all DLC loads (2026-12-06), the same seed gives another map, and the capital had only Cotton on a Plantation (20261207-010301-w1: the scenario stopped in its setup). The setup now makes the case when the map lacks it: a resource of this world that a Camp (the improvement that takes Hides) takes, Ivory first, of a class that a settlement takes in a slot (bonus or city in this world: Iron, an empire resource in the Exploration world, could not be assigned, 20261207-014313-w1), put with its improvement on a plot of the capital (a plot with that improvement, else the plot of an assigned resource, else an empty one) and assigned. The setup is a check: when it cannot be made, the scenario fails. The kept resource is Hides, whose effect shows in the yields: Salt on a Mine was assigned, but its Antiquity effect (unit production) changed no yield, with or without the rule (20261207-015017-w1, 015119-w1). The test counts only when the assigned list had the kept resource before the step and not after it. Passed with Hides on a Camp: 20261207-020234-w1; negative control below.
 
 ## world_projects.js
 
@@ -368,6 +428,14 @@ Rule 2n with normal research (a player report of 2026-11-10: Shipbuilding master
 
 Rule 2n, every kept row, both transitions, build `--age-points 8 --fast-test 0.01`. The build writes the rows into the check script (`caMasterySplit`); slot 0 gets every node of a kept row on the joined trees by debug grants (16 of the 21 to 23 rows of a world; the others are on civ trees that Egypt does not have), and its active modifiers are listed in each world. `CAMaster=1`: every node mastered; after each transition the hidden depth-2 copy of each row is active and no additive effect has two copies (20261111-144129-w1, 12 checks). `CAMaster=0`: the nodes at the row's depth; the row's own modifier is active and the copy is not (20261111-144323-w1, 12 checks). Values in the world of the grants: Capitalism gives +1 specialist cap and Code of Laws +1 tradition slot at depth 1, and no more at the mastery. Each copy that a row names has the icon of the original. After each transition both entries check the capital's specialist cap and the tradition slots against `CAValues=6x4x8x5` (6 and 4 in the Exploration world, 8 and 5 in the Modern world: the same with the nodes mastered or not). A kept row of a joined-tree node that slot 0 does not have fails the run.
 
+## world_system.js
+
+[world_system.js](../../generator/scenarios/world_system.js)
+
+**Setup.** Egypt, `--age-points 8 --fast-test 0.01`
+
+Rule 2p, one transition. Antiquity world: Literacy researched the normal way gives one science victory point entry of +2 with the age Antiquity (read with `Players.get(id).Victories.getScoringForVictoryType`, the victory screen's call: one entry per grant, the same entries that a save holds). Exploration world: no Literacy entry with the age Exploration (up to 0.8.0 the load gave a second one), and the Antiquity entry carried. Negative control: `--disable-rule worldsys` with `CAExpect=again` (a second Literacy entry of +2 with the age Exploration). The victory point steps passed in 20261207-011543-w1 and 012612-w1, and the control showed the +2 again (011941-w1, 012901-w1). All four reports say FAIL because of the treasure-fleet steps of that form, which were removed; the current form (the victory point steps only) has no report yet. The treasure-fleet part of rule 2p has no step: the debug-granted Inca civic Qhapaq Nan did not reach depth 1, and a placed Havana Harbor was kept but its treasure-fleet modifier was never in the active modifier list, also in the Exploration world on both builds (011543-w1 to 012901-w1). The build is that part's proof.
+
 ## update_051.js
 
 [update_051.js](../../generator/scenarios/update_051.js)
@@ -434,7 +502,7 @@ Failed in the game (20261031-121009: Merchants after the gate); the probe showed
 
 ### `build_mod.py --disable-rule oldres`, then `old_resources.js`
 
-Failed for the right reason: the assigned Hides gave nothing, and both controls passed (20261107-142621-w1). Game 1.5.1, with the changed scenario: failed for the right reason (Hides unassigned lost nothing; both controls passed; 20261110-152516-w4). The first form of the change measured from before the Camp was built again and passed here too (+1 Production without the rule, +4 with it; 20261110-152409-w4), so it was changed.
+Failed for the right reason: the assigned Hides gave nothing, and both controls passed (20261107-142621-w1). Game 1.5.1, with the changed scenario: failed for the right reason (Hides unassigned lost nothing; both controls passed; 20261110-152516-w4). The first form of the change measured from before the Camp was built again and passed here too (+1 Production without the rule, +4 with it; 20261110-152409-w4), so it was changed. With the setup of 2026-12-07 (Hides on a Camp that the setup makes): the test check failed (20261207-020327-w1).
 
 ### `build_mod.py --disable-rule worldproj`, then `world_projects.js` in both worlds (branch with rule 2k only)
 
@@ -459,6 +527,28 @@ Failed on three 0.4.0 runs, re-analyzed with the check on 2026-11-07 (`REANALYSI
 ### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule army`, then `army_transition.js` (both entries)
 
 Failed for the right reason: the army and the fleet came back empty, and the controls passed (20261124-224407-w1, an earlier form of the code; 20261124-233142-w1 and 233300-w1; on the final code 20261124-234308-w1, where the unit count check passed: the 0.6.0 behavior made no extra unit and lost none). The `iterate.py` army report on the logs (2026-11-24): `ARMY FAIL` for all 9 commanders of 6 civs in 224407-w1 (20 packed units, 0 back) and for 234308-w1 (0 of 4); no FAIL for the passing runs 224126-w1 (20 of 20) and 233907-w1 (4 of 4).
+
+### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule inventory`, then the unit inventory scenarios
+
+The transition script does not use the age-end record (the shadow plan alone). Each failed for the right reason: `inventory_store.js` found the counts not cleared and slot 0's classes not the record's (20261206-232501-w1; also 221802-w1); `inventory_restore.js` made no unit for the recorded extra (232609-w1; also 222050-w1); `army_transition.js` with Rome's packed Legions, without Bronze Working, gave Warriors in place of the Legions (232325-w1). With Bronze Working the shadow plan also gives Legions (234145-w1 passed), so that entry is not a control of the inventory.
+
+A whole game on this build (`iterate.py --disable-rule inventory`, the transition suite, 20261207-021005-w2) shows the shadow plan alone, as in multiplayer: no unit lost or extra by class; a lost Legatus stayed lost (`KNOWN LIMIT (U-UNIQUE-COMMANDER)`). Its INVENTORY FAIL lines were a check error (the check did not know a rule-off build; fixed, the report now says "rule off in this build").
+
+### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule cmdpromo`, then `commander_promos.js`
+
+A restored commander gets no level, XP or promotions, and every slot is cleared. The test form failed on the hook's commander: level and promotions missing (20261207-023421-w1). The control form `CAExpect=none` expects exactly that and passed (023258-w1), so a broken rule (which also gives level 0) is told apart from the control build.
+
+### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule worldsys`, then `world_system.js` (`CAExpect=again`)
+
+Every world's victory point rows count again at each load, as in 0.8.0. Literacy got a second entry of +2 with the age Exploration (20261207-011941-w1, 012901-w1). These reports say FAIL because of the treasure-fleet steps of that form, which were removed (see [world_system.js](#world_systemjs)); the victory point steps gave the expected result.
+
+### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule shadowplot`, then `army_transition.js` (`CAPack=MEDJAY+SLINGER CANoInventory=1`)
+
+The 0.8.0 shadow count, with the inventory off: the packed Medjay is lost, 3 land military units instead of 4 (20261206-233000-w1; also 222442-w1).
+
+### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule dlccopy`, then the rule 2o scenarios
+
+No DLC content of other ages is copied (as 0.8.0). These controls ran on the branch of the DLC copies, before the unit inventory was merged. On the merged build the inventory can make the units that the copies would keep, so the count test of `dlc_units_transition.js` may pass there: build that control with `--disable-rule dlccopy --disable-rule shadowplot --disable-rule inventory`. `dlc_wonder_world.js` failed for the right reason: no Battersea row in the Exploration world, and the Mausoleum needed an unlock; phase 2 passed as before (20261206-230040-w1). `dlc_units_transition.js` (Bulgaria) failed: the Boyar types were not in the Modern data, and 6 land military units came back for 3 (20261206-233812-w1; also 230449-w1). `dlc_node_depth.js` with `CAExpect=lost` passed as its control form must: Iron Working's max depth was 1 in the Exploration world, and the mastered node was reset to depth 0 (20261206-233658-w1). A whole Time-Tested game on main with the Gauls DLC in use lost one tech for 4 civs at the Exploration load (`CONTINUITY FAIL`, 20261206-223345-w3); the same suite with the copies passed (225302-w3).
 
 ### `build_mod.py --disable-rule 6d`, then `distant_land.js` (`CAExpect=blocked`) and `distant_transition.js`
 
