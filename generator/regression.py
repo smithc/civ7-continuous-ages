@@ -331,8 +331,10 @@ class Runner:
 
     def run(self, jobs: list[Job], notes: list[str], keys: list[str]) -> int:
         STOP_FILE.unlink(missing_ok=True) if not self.dry else None
-        head = git("rev-parse", "--short", "HEAD")
-        dirty = " + uncommitted changes" if git("status", "--porcelain", "generator") else ""
+        # The generator's own checkout (a set started from another worktree with CIV7_REPO_ROOT set named the repo's HEAD).
+        head = git("rev-parse", "--short", "HEAD", repo=HERE) or git("rev-parse", "--short", "HEAD")
+        dirty = " + uncommitted changes" if git("status", "--porcelain", "--", ".", repo=HERE) else ""
+        self.env["CIV7_SOURCE_BRANCH"] = git("rev-parse", "--abbrev-ref", "HEAD", repo=HERE)
         serial = sum(j.minutes for j in jobs)
         self.copy_source(head, bool(dirty))
         self.write(f"# Regression {self.results.stem}: git {head}{dirty}; items {','.join(keys)}; workers {self.workers}; "

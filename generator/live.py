@@ -31,6 +31,8 @@ LOADED: the game turned the mod off; then "live.py wait" stops at once with exit
                                                  run at the same time. Port 9444 has room for one game: only one live
                                                  game at a time, and live.py refuses to start while another process
                                                  holds the port (autoplay workers have UIDebugger 0).
+  python live.py --worker N --dlc-off gaul <command> ...   the same with one DLC off in that worker only
+                                                 (gamepool.dlc_off); quit turns it on again
 """
 from __future__ import annotations
 
@@ -66,6 +68,14 @@ STATE = REPO / "build" / "live" / (f"state-w{WORKER}.json" if WORKER else "state
 BUILD_RECORD = REPO / "build" / "live" / (f"build-w{WORKER}.json" if WORKER else "build.json")
 MOD_DIR = LOGS.parent / "Mods" / "continuous-ages"
 TEST_SAVES = ("CA_*.Civ7Save",)  # the named test saves, copied into a worker's own Saves folder
+# --dlc-off ID (with --worker N, before the command): these DLC are off in the worker's own Mods.sqlite while its games
+# run (gamepool.dlc_off); quit and the next prepare of the worker turn them on again. Set by main().
+DLC_OFF: list[str] = []
+
+
+def source_line() -> str:
+    """The generator that this command runs (scenario reports and the 'all' summary): its hash and git state."""
+    return f"hash {gamepool.source_hash(HERE)} (generator/ at {HERE}), git {gamepool.source_git(HERE)}"
 
 
 # -- Chrome DevTools Protocol client (standard library) -------------------------------------------------
@@ -117,7 +127,18 @@ class WebSocket:
         self.sock.sendall(bytes(hdr) + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(data)))
 
     def send(self, text: str) -> None:
-        self._frame(0x1, text.encode("utf-8"))
+        # The game's inspector server (Cohtml) never answers a frame whose whole length (header, mask and payload) is
+        # 1 to 8 bytes more than a multiple of 8192: measured 2026-12-07 on game 1.5.1, payloads 8185-8192 and 16377-16384
+        # timed out, 8184, 8193, 16376 and 16385 did not. The phase 1 of dlc_units_transition.js was 8191 bytes and
+        # timed out 5 times (runs 20261207-051346-w1 to 064929-w1). Spaces after the JSON text are valid JSON.
+        data = text.encode("utf-8")
+        while True:
+            n = len(data)
+            total = n + 6 + (0 if n < 126 else 2 if n < 65536 else 8)  # 2 header bytes, the length, 4 mask bytes
+            if total <= 8192 or not 1 <= total % 8192 <= 8:
+                break
+            data += b" "
+        self._frame(0x1, data)
 
     def recv(self) -> str:
         message = b""
@@ -242,6 +263,9 @@ def start(suite: str, sets: list[str], manual: bool = False) -> int:
     if game_pids():
         print("Civilization VII is running. Close it first (or use the running game: wait / eval).")
         return 2
+    if DLC_OFF and not WORKER:
+        print("--dlc-off works only in a worker (--worker N): the real user's DLC settings never change.")
+        return 2
     if WORKER:
         problem = gamepool.require_documents(WORKER)
         if not problem and not gamepool.steam_running():
@@ -253,7 +277,11 @@ def start(suite: str, sets: list[str], manual: bool = False) -> int:
         if problem:
             print(f"Worker {WORKER}: {problem}")
             return 2
-        gamepool.prepare(WORKER, live=True, copy_saves=TEST_SAVES)
+        try:
+            gamepool.prepare(WORKER, live=True, copy_saves=TEST_SAVES, dlc=tuple(DLC_OFF))
+        except ValueError as e:  # an unknown DLC id
+            print(f"Worker {WORKER}: {e}")
+            return 2
         # A new worker has no mod: install the default test build ("all" installs each entry's own build first).
         if not (gamepool.user_data(WORKER) / "Mods" / "continuous-ages" / "ui" / "ca-automation.js").exists():
             print(f"worker {WORKER} has no test build: installing the default one")
@@ -464,6 +492,8 @@ def quit_game(timeout: float = 120) -> None:
                 print(f"closed the crash reporter of the game (process {r})")
     if STATE.exists() and not game_pids():
         STATE.unlink()
+    if WORKER and not gamepool.game_pids(WORKER):  # a --dlc-off of this worker: the DLC on again
+        gamepool.try_restore_dlc(WORKER)
 
 
 def choose_civ(civ: str | None, timeout: float = 300) -> dict:
@@ -547,6 +577,7 @@ def scenario(file: Path, suite: str, sets: list[str], timeout: float, is_manual:
     out = REPO / "build" / "scenarios" / stamp
     out.mkdir(parents=True, exist_ok=True)
     build = installed_build()  # before the game starts: what this scenario runs on
+    source = source_line()  # the generator of this scenario file and of the live helpers (gotcha review of 0.9.0, item 1)
     print(f"build: {build}")
     begun = time.time()
     if start(suite, sets, is_manual) != 0:
@@ -579,7 +610,9 @@ def scenario(file: Path, suite: str, sets: list[str], timeout: float, is_manual:
     off = str(result.get("error", "")).startswith("MOD NOT LOADED")  # exit 2: the scenario did not run
     verdict = "PASS" if passed else "MOD NOT LOADED" if off else "FAIL"
     report = [f"# Scenario {file.name}: {verdict}", "",
-              f"- Suite: {suite} {' '.join(sets)}", f"- Build: {build}", f"- Time: {round((time.time() - t0) / 60, 1)} minutes", "",
+              f"- Suite: {suite} {' '.join(sets)}", f"- Build: {build}", f"- Source: {source}"]
+    report += [f"- DLC off in worker {WORKER} (its own Mods.sqlite): {', '.join(DLC_OFF)}"] if DLC_OFF else []
+    report += [f"- Time: {round((time.time() - t0) / 60, 1)} minutes", "",
               "## Result", "", "```json", json.dumps(result, indent=1)[:20000], "```", "",
               "## [CA-CHECK][SCENARIO] records", ""] + [f"- `{r[:900]}`" for r in records] + \
              ["", "## [CA-CHECK][FAIL] and [ERROR] lines", ""] + ([f"- {l[:900]}" for l in fails] or ["- none"])
@@ -593,6 +626,7 @@ def install(options: list[str]) -> bool:
     """The test build that a scenario needs (build_mod.py --install --checks plus options, for example
     --age-points 8 for a scenario through world transitions)."""
     out = ["--out", str(gamepool.worker_dir(WORKER) / "build")] if WORKER else []  # build/continuous-ages is shared
+    built_from = gamepool.source_hash(HERE)  # the generator that this build comes from (the scenario report names it)
     res = subprocess.run([sys.executable, str(HERE / "build_mod.py"), "--install", "--checks"] + options + out,
                          cwd=HERE, capture_output=True, text=True)
     ok = res.returncode == 0 and "Installed to" in res.stdout
@@ -600,7 +634,7 @@ def install(options: list[str]) -> bool:
     BUILD_RECORD.unlink(missing_ok=True)  # a failed install leaves no record, so no report names a build it lacks
     if ok:
         BUILD_RECORD.parent.mkdir(parents=True, exist_ok=True)
-        BUILD_RECORD.write_text(json.dumps({"options": options, "time": time.time()}), encoding="utf-8")
+        BUILD_RECORD.write_text(json.dumps({"options": options, "time": time.time(), "source": built_from}), encoding="utf-8")
     else:  # on 2026-11-07 a failed install went unseen, and a negative control ran on the fix build
         print("\n".join((res.stdout + res.stderr).strip().splitlines()[-15:]))
     return ok
@@ -613,6 +647,8 @@ def installed_build() -> str:
     except (OSError, ValueError):
         return "not recorded (not installed by live.py install or live.py all)"
     text = f"build_mod.py --install --checks {' '.join(rec['options'])}".strip()
+    if rec.get("source"):
+        text += f" (from source hash {rec['source']})"
     modinfo = MOD_DIR / "continuous-ages.modinfo"
     if not modinfo.exists():
         return f"{text}; but {MOD_DIR} has no modinfo now"
@@ -626,6 +662,7 @@ def run_all(listing: Path, only: str | None) -> int:
     An entry's "build" options (default none) are installed first; the list is run in its order, so keep the
     entries of one build together. The default test build is installed again at the end."""
     entries = json.loads(listing.read_text(encoding="utf-8"))
+    source = source_line()  # at the start: what the whole list runs (gotcha review of 0.9.0, item 1)
     rows, failed = [], 0
     installed = None
     for i, e in enumerate(entries):
@@ -658,7 +695,9 @@ def run_all(listing: Path, only: str | None) -> int:
     out = REPO / "build" / "scenarios" / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}{f'-w{WORKER}' if WORKER else ''}-all.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join([f"# Scenario tests: {'PASS' if not failed else f'{failed} FAIL'}", "",
-                              "| Scenario | Settings | Result | Run | Proves |", "| --- | --- | --- | --- | --- |"] + rows) + "\n",
+                              f"- Source: {source}", f"- List: {listing}"]
+                             + ([f"- DLC off in worker {WORKER} (its own Mods.sqlite): {', '.join(DLC_OFF)}"] if DLC_OFF else [])
+                             + ["", "| Scenario | Settings | Result | Run | Proves |", "| --- | --- | --- | --- | --- |"] + rows) + "\n",
                    encoding="utf-8")
     print(f"{'PASS' if not failed else f'{failed} FAIL'}: {out}")
     return 0 if not failed else 1
@@ -668,6 +707,9 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("--worker", type=int, default=None, metavar="N",
                     help="worker N (parallel games, gamepool.py); give it before the command")
+    ap.add_argument("--dlc-off", action="append", default=[], metavar="ID",
+                    help="with --worker N, before the command: this DLC (its ModId, for example gaul) is off in the "
+                         "worker's own Mods.sqlite for the games of this command; quit and the worker's next start turn it on again")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("start"); p.add_argument("--suite", default="ContinuousAgesLive.json"); p.add_argument("--set", action="append", default=[])
     p.add_argument("--manual", action="store_true", help="a normal game without automation: start, then host it with the --set values")
@@ -686,11 +728,15 @@ def main() -> int:
     # to build_mod.py, also options that start with --; "all --only install" is not an install (review of 2026-11-10).
     i = 0
     while i < len(argv) and argv[i].startswith("-"):
-        i += 2 if argv[i] == "--worker" else 1
+        i += 2 if argv[i] in ("--worker", "--dlc-off") else 1
     if i < len(argv) and argv[i] == "install":
         ap.parse_args(argv[:i + 1])
         return 0 if install(argv[i + 1:]) else 2
     a = ap.parse_args()
+    DLC_OFF[:] = a.dlc_off
+    if DLC_OFF and not WORKER:
+        print("--dlc-off works only in a worker (--worker N): the real user's DLC settings never change.")
+        return 2
     if a.cmd == "all":
         return run_all(a.list, a.only)
     if a.cmd == "start":

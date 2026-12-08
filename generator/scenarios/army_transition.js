@@ -14,7 +14,24 @@
 // CAFleet=1 with StartAge=AGE_EXPLORATION: a Fleet Commander packs a Cog and a Carrack as well (a Carrack has several
 // class tags; its shadow can carry any of them), across the Modern transition.
 // Negative control: --disable-rule army (the kept units are not put back into their army).
+// CACommander=<unit type> (not in scenarios.json until proven in a game): the commander's type, for example LEGATUS with
+// Player0Civ=CIVILIZATION_ROME and CAPack=LEGION+LEGION. This run proves the packed Legions: the game removes packed
+// unique units also for a civ that keeps its civ (20261206-220620-w1), and the unit inventory makes them again as Legions
+// and packs them. It cannot make the game remove the commander (in 220620-w1 the Legatus was kept on its plot): the
+// restore of a lost unique commander is proven by the whole game 20261206-220345-w4 (records INVENTORY and INVRESTORE of
+// player 4: AI Rome kept its civ, 2 Legatus restored and repacked). Phase 2 checks the commander's type when the civ
+// kept its civ (a civ change makes that check not applicable: the game converts the commander). Slot 0 gets the unlock
+// nodes of the types first (Bronze Working for the Legion). With that node, --disable-rule inventory most likely makes
+// Legions too (the shadow plan's best infantry Rome can have: Spearman, whose build unit for Rome is the Legion), so this
+// entry no longer separates the inventory from the plan; the separating evidence is the whole-game commander restore
+// (20261206-224813-w4, 220345-w4) and inventory_restore.js with its control.
+// CANoInventory=1: the age-end inventory is off (globalThis.caInventoryOff), so the shadow plan alone decides (as in a
+// multiplayer game). With CAPack=MEDJAY+SLINGER this is the test of the shadow plan; negative control
+// --disable-rule shadowplot (the 0.8.0 count: 4 land military units instead of 5, as 20261124-232601-w1).
 const me = GameContext.localPlayerID;
+const param = (k) => { try { return Automation.getParameter("CurrentTest", k) ?? null; } catch (e) { return null; } };
+if (Number(param("CANoInventory") ?? 0) === 1) globalThis.caInventoryOff = true;
+const commanderType = param("CACommander") ? `UNIT_${`${param("CACommander")}`.trim().replace(/^UNIT_/, "")}` : "UNIT_ARMY_COMMANDER";
 const checks = [];
 const expect = (name, ok, detail = {}) => { checks.push({ name, ok, detail }); caLive.log({ scenario: "army_transition", phase: 1, name, ok, detail }); };
 const settle = (ms = 2000) => new Promise((r) => setTimeout(r, ms));
@@ -62,8 +79,26 @@ if (!spot.loose) return { ok: false, error: "no free land plot for the loose War
 const garrisonOn = (() => { try { return Number(Automation.getParameter("CurrentTest", "CAGarrison") ?? 0) === 1; } catch (e) { return false; } })();
 // CAGarrisonType=<unit type>: the garrison's type (default: the first packed unit's type).
 const garrisonType = (() => { try { const t = Automation.getParameter("CurrentTest", "CAGarrisonType"); return t ? `UNIT_${`${t}`.trim().replace(/^UNIT_/, "")}` : PACK[0]; } catch (e) { return PACK[0]; } })();
+// The unlock node of every unit type the scenario makes by script (the packed types and the commander): the unit
+// inventory restores a recorded type only when the civ can have it (caCanHaveUnit: one of its unlock nodes), so a
+// Legion made on turn 8 before Iron Working came back as a Warrior (20261206-230936-w1). Slot 0 gets one unlock node of
+// each type (the first one the game grants).
+const unlocks = {};
+for (const type of [...new Set([...PACK, commanderType])]) {
+  const nodes = Array.from(GameInfo.ProgressionTreeNodeUnlocks).filter((u) => u.TargetKind === "KIND_UNIT" && u.TargetType === type)
+    .map((u) => u.ProgressionTreeNodeType);
+  if (nodes.length === 0) continue;
+  let got = nodes.find((n) => caLive.hasNode(n, me)) ?? null;
+  for (const n of nodes) {
+    if (got) break;
+    if (await caLive.grantNodeAndWait(n, me)) got = n;
+  }
+  unlocks[type] = { nodes: [...new Set(nodes)].slice(0, 4), granted: got };
+}
+expect("setup: slot 0 has an unlock node of each unit type the scenario makes (so the inventory may restore that type)",
+  Object.values(unlocks).every((u) => u.granted != null), { unlocks });
 const garrison = garrisonOn ? await caLive.createUnitAndWait(garrisonType, home.x, home.y) : null;
-const cmd = await caLive.createUnitAndWait("UNIT_ARMY_COMMANDER", spot.p.x, spot.p.y);
+const cmd = await caLive.createUnitAndWait(commanderType, spot.p.x, spot.p.y);
 const made = [];
 for (const [i, type] of PACK.entries()) made.push(await caLive.createUnitAndWait(type, spot.n[i].x, spot.n[i].y));
 const loose = await caLive.createUnitAndWait("UNIT_WARRIOR", spot.loose.x, spot.loose.y);
@@ -85,7 +120,8 @@ const landMilitary = () => Players.get(me).Units.getUnitIds().map((id) => Units.
 expect(`setup: the commander packed its ${PACK.length} units`, !!army && army.unitCount === PACK.length && packedIds.length === PACK.length,
   { canPack: !!can?.Success, unitCount: army?.unitCount, commander: c ? state(cmd.id) : null, made: made.map((u) => u ? state(u.id) : null), packedIds });
 const before = { commander: c ? { x: c.location.x, y: c.location.y } : null, packed: packedIds.length, loose: loose ? state(loose.id) : null,
-                 unitCount: army?.unitCount, capital: home, world: startWorld,
+                 unitCount: army?.unitCount, capital: home, world: startWorld, commanderType: c ? GameInfo.Units.lookup(c.type)?.UnitType : null,
+                 civ: GameInfo.Civilizations.lookup(Players.get(me).civilizationType)?.CivilizationType ?? null,
                  classes: packedIds.map((id) => classOf(Units.get(id))).sort(),
                  types: packedIds.map((id) => GameInfo.Units.lookup(Units.get(id)?.type)?.UnitType).sort() };
 if (garrisonOn) {
@@ -129,6 +165,12 @@ const army2 = c2 ? Armies.get(c2.armyId) : null;
 before.commander = c2 ? { x: c2.location.x, y: c2.location.y } : before.commander;  // the AI does not move slot 0's units
 before.unitCount = army2?.unitCount ?? before.unitCount;
 before.loose = loose ? state(loose.id) : before.loose;
+// The land military units of the age end: slot 0's settlements train no unit more (a city still trains when this last
+// turn ends, before the age ends: 20261207-033618-w1 in inventory_store.js, a Warrior then).
+const due = caLive.unitsDueAtTurnEnd();  // a logged cross-check only
+const noUnits = await caLive.trainNoUnits();
+expect("setup: slot 0's settlements train no unit before the age end (no unit left in a queue)", Array.isArray(noUnits.left) && noUnits.left.length === 0,
+  { ...noUnits, dueBefore: due });
 before.landMilitary = landMilitary().length;
 before.landTypes = landMilitary().map((u) => GameInfo.Units.lookup(u.type)?.UnitType.replace(/^UNIT_/, "")).sort();
 expect(`before the age end: the army still holds its ${PACK.length} units`, (army2?.unitCount ?? 0) === PACK.length, { unitCount: army2?.unitCount, commander: before.commander });
@@ -173,14 +215,34 @@ if (prev.fleet) {
 }
 expect("the commander was kept on its plot", !!cmd && !!prev.commander && cmd.location.x === prev.commander.x && cmd.location.y === prev.commander.y,
   { commander: cmd ? info(cmd) : null, before: prev.commander });
+// CACommander with a unique commander: its type comes back when the civ kept its civ (the unit inventory makes it again).
+const civNow = GameInfo.Civilizations.lookup(Players.get(me).civilizationType)?.CivilizationType ?? null;
+if (prev.commanderType && prev.commanderType !== "UNIT_ARMY_COMMANDER") {
+  expect("setup: the civ kept its civ (else this run does not apply: the game converts the commander)", civNow === prev.civ, { before: prev.civ, now: civNow });
+  expect(`test: the commander is a ${prev.commanderType} again`, !!cmd && GameInfo.Units.lookup(cmd.type)?.UnitType === prev.commanderType,
+    { commander: cmd ? info(cmd) : null, commanders: commanders.map(info) });
+}
 expect(`test: the commander's army still holds its ${prev.packed} units`, (army?.unitCount ?? 0) === prev.packed && inArmy.length === prev.packed,
   { unitCount: army?.unitCount, inArmy: inArmy.map(info), capital: prev.capital });
 const classes = inArmy.map(classOf).sort();
 expect("test: the army holds units of the same classes as before", JSON.stringify(classes) === JSON.stringify(prev.classes),
   { before: prev.classes, now: classes, inArmy: inArmy.map(info) });
 const types = inArmy.map((u) => GameInfo.Units.lookup(u.type)?.UnitType).sort();
-expect("test: the army holds units of the same types as before", JSON.stringify(types) === JSON.stringify(prev.types),
-  { before: prev.types, now: types, inArmy: inArmy.map(info) });
+// The types to expect: at a civ change the game converts a unique unit of another civ to its base type (Medjay ->
+// Warrior, 20261206-220900-w1), and the civ's build unit of that base replaces it when the civ has one; a unit of the
+// civ's own (a civ that kept its civ: Legions) stays as it was.
+const ownTraits = new Set(Array.from(GameInfo.CivilizationTraits).filter((r) => r.CivilizationType === civNow).map((r) => r.TraitType));
+const expectedType = (t) => {
+  const info = GameInfo.Units.lookup(t);
+  if (!info?.TraitType || ownTraits.has(info.TraitType)) return t;
+  const base = Array.from(GameInfo.UnitReplaces).find((r) => r.CivUniqueUnitType === t)?.ReplacesUnitType;
+  if (!base) return t;
+  const own = Array.from(GameInfo.UnitReplaces).find((r) => r.ReplacesUnitType === base && ownTraits.has(GameInfo.Units.lookup(r.CivUniqueUnitType)?.TraitType));
+  return own ? own.CivUniqueUnitType : base;
+};
+const wantTypes = (prev.types ?? []).map(expectedType).sort();
+expect("test: the army holds units of the types as before (a unique unit of the previous civ as the game converts it)",
+  JSON.stringify(types) === JSON.stringify(wantTypes), { before: prev.types, want: wantTypes, now: types, inArmy: inArmy.map(info) });
 // A packed unit has no plot of its own (-9999, -9999); one on the commander's plot counts too.
 expect("test: the packed units are with the commander (no plot of their own)", inArmy.length === prev.packed
   && inArmy.every((u) => u.location.x < 0 || (u.location.x === cmd.location.x && u.location.y === cmd.location.y)), { inArmy: inArmy.map(info) });

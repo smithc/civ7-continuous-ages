@@ -29,6 +29,9 @@ and every worker run checks it before it starts a game (see docs/development.md,
   python gamepool.py env N                     PowerShell lines that make this terminal worker N
   python gamepool.py stop N [N ...]            close the game of a worker (only a game that a worker started)
   python gamepool.py reset N [N ...]           delete worker folders (cache junctions first; the caches stay)
+  python gamepool.py dlc-list N                the DLC in worker N's Mods.sqlite and their Disabled value
+  python gamepool.py dlc-off N ID [ID ...]     DLC off in worker N only (iterate.py/live.py --dlc-off ID do it per run)
+  python gamepool.py dlc-restore N             turn them on again (also done at the run's end and at each prepare)
 """
 from __future__ import annotations
 
@@ -37,6 +40,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -116,6 +120,40 @@ def suite_value(value: str) -> str:
     without the automation test (main menu and intro videos)."""
     raw = raw_value(value)
     return f'\\"{raw}\\"' if re.search(r'[{}(),="\s]', raw) else raw
+
+
+# -- The generator source of a run (report headers of iterate.py and live.py) ---------------------------------------
+def source_hash(folder: Path) -> str:
+    """A hash of a generator folder (every file but .venv and Python caches): the 'Source: hash' of the reports.
+    iterate.py hashes its copy source/ of the run, which has the same files."""
+    import hashlib
+    skip = {".venv", "__pycache__"}
+    digest = hashlib.sha256()
+    for f in sorted(folder.rglob("*")):
+        rel = f.relative_to(folder)
+        if f.is_file() and not skip & set(rel.parts) and f.suffix != ".pyc":
+            digest.update(rel.as_posix().encode() + b"\0" + f.read_bytes())
+    return digest.hexdigest()[:12]
+
+
+def source_git(folder: Path = HERE) -> str:
+    """The git state of the generator that runs: 'branch commit' (+ uncommitted changes in generator/), from the
+    generator's own folder, not from REPO: a run from another worktree with CIV7_REPO_ROOT set to the repo named the
+    repo's HEAD (gotcha review of 0.9.0, item 1: run 20261207-002500-w2 said 'git de95718', main, for release code).
+    A regression set's source copy is no git checkout: the set gives its git state (CIV7_SOURCE_GIT, _BRANCH, _DIRTY)."""
+    if os.environ.get("CIV7_SOURCE_GIT"):
+        branch = os.environ.get("CIV7_SOURCE_BRANCH", "")
+        dirty = os.environ.get("CIV7_SOURCE_DIRTY") == "1"
+        return f"{branch + ' ' if branch else ''}{os.environ['CIV7_SOURCE_GIT']}{' + uncommitted changes' if dirty else ''} (regression set copy)"
+    git = lambda *a: subprocess.run(["git", "-C", str(folder), *a], capture_output=True, text=True)
+    head = git("rev-parse", "--short", "HEAD")
+    if head.returncode:
+        return f"not a git checkout ({folder})"
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+    dirty = bool(git("status", "--porcelain", "--", ".").stdout.strip())
+    top = git("rev-parse", "--show-toplevel").stdout.strip()
+    where = "" if top and Path(top).resolve() == REPO.resolve() else f" (worktree {top})" if top else ""
+    return f"{branch} {head.stdout.strip()}{' + uncommitted changes' if dirty else ''}{where}"
 
 
 SHELL_FOLDERS =r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
@@ -399,13 +437,119 @@ def enable_own_mods(dst: Path) -> list[str]:
     return [mod for _, mod in fix]
 
 
-def prepare(n: int, live: bool = False, copy_saves: tuple[str, ...] = ()) -> dict:
+# One DLC off in one worker (iterate.py / live.py --dlc-off ID, for example gaul): the test of a player who owns only
+# some DLC (gotcha review of 0.9.0, item 5). The game reads Mods.Disabled of each DLC from the worker's own Mods.sqlite
+# (a game update sets it to 1 for every mod, see MOD_RESET_OPTION), so Disabled = 1 there turns the DLC off in that
+# worker only. The real user's Mods.sqlite is never written: the functions take a worker number, and refuse a database
+# outside that worker's folder. The previous values are kept in build/workers/w<N>/dlc-off.json before the write, and
+# restore_dlc() writes them back: at the end of the run, and at the next prepare() of the worker in any case.
+def dlc_state_file(n: int) -> Path:
+    return worker_dir(n) / "dlc-off.json"
+
+
+def _worker_mods_db(n: int, db: Path | None) -> Path:
+    """The Mods.sqlite to change: the worker's own (default), or a test copy given as db. Never the real user's."""
+    if not isinstance(n, int) or n < 1:
+        raise ValueError("--dlc-off works only in a worker (--worker N): the real user's DLC settings never change")
+    path = Path(db) if db is not None else user_data(n) / "Mods.sqlite"
+    real = (user_data(None) / "Mods.sqlite").resolve()
+    if path.resolve() == real:
+        raise ValueError(f"refused: {path} is the real user's Mods.sqlite")
+    if db is None and profile(n).resolve() not in path.resolve().parents:
+        raise ValueError(f"refused: {path} is not in worker {n}'s folder")
+    return path
+
+
+def dlc_ids(db: Path) -> dict[str, list[tuple[int, int, str]]]:
+    """The DLC in a Mods.sqlite: {ModId: [(ModRowId, Disabled, modinfo path)]}, for the mods whose modinfo is in the
+    game's DLC folder (not a user or Workshop mod)."""
+    dlc_dir = (GAME_DIR / "DLC").as_posix().lower().rstrip("/") + "/"
+    con = sqlite3.connect(db)
+    try:
+        rows = con.execute("SELECT m.ModRowId, m.ModId, m.Disabled, f.Path FROM Mods m JOIN ScannedFiles f "
+                           "ON f.ScannedFileRowId = m.ScannedFileRowId").fetchall()
+    finally:
+        con.close()
+    out: dict[str, list] = {}
+    for row, mod, disabled, path in rows:
+        if str(path).replace("\\", "/").lower().startswith(dlc_dir):
+            out.setdefault(mod, []).append((row, int(disabled or 0), str(path)))
+    return out
+
+
+def dlc_off(n: int, mods: list[str] | tuple[str, ...], db: Path | None = None, state: Path | None = None) -> list[str]:
+    """Turns the DLC `mods` (ModIds, for example "gaul") off in worker n's Mods.sqlite (or the test copy db, with its
+    state file). The earlier --dlc-off of the worker is restored first. Only while no game of the worker runs (the
+    game holds Mods.sqlite). Returns the DLC turned off."""
+    path = _worker_mods_db(n, db)
+    state = state or dlc_state_file(n)
+    restore_dlc(n, db=db, state=state)
+    if not mods:
+        return []
+    if db is None and game_pids(n):
+        raise RuntimeError(f"worker {n}'s game runs: --dlc-off changes Mods.sqlite only before the game starts")
+    known = dlc_ids(path)
+    unknown = [m for m in mods if m not in known]
+    if unknown:
+        raise ValueError(f"no DLC {', '.join(unknown)} in {path} (DLC there: {', '.join(sorted(known))})")
+    saved = {m: [[row, disabled] for row, disabled, _ in known[m]] for m in mods}
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text(json.dumps({"db": str(path), "saved": saved, "time": time.time()}, indent=1), encoding="utf-8")
+    con = sqlite3.connect(path)
+    try:
+        for m in mods:
+            con.execute("UPDATE Mods SET Disabled = 1 WHERE ModId = ? AND ModRowId IN (%s)" % ",".join("?" * len(saved[m])),
+                        (m, *[row for row, _ in saved[m]]))
+        con.commit()
+    finally:
+        con.close()
+    return list(mods)
+
+
+def restore_dlc(n: int, db: Path | None = None, state: Path | None = None) -> list[str]:
+    """Writes back the Disabled values that dlc_off() saved for worker n, and deletes its state file. Nothing to do
+    without a state file. A locked database (the worker's game still runs) keeps the state file for the next try."""
+    state = state or dlc_state_file(n)
+    if not state.exists():
+        return []
+    rec = json.loads(state.read_text(encoding="utf-8"))
+    path = _worker_mods_db(n, db if db is not None else Path(rec["db"]))
+    if db is None and user_data(n).resolve() not in path.resolve().parents:
+        raise ValueError(f"refused: the state file {state} names {path}, not worker {n}'s Mods.sqlite")
+    if db is None and game_pids(n):  # the game writes Mods.sqlite too: change it only while the worker's game is closed
+        raise RuntimeError(f"worker {n}'s game still runs")
+    con = sqlite3.connect(path, timeout=5)
+    try:
+        for m, rows in rec["saved"].items():
+            for row, disabled in rows:
+                con.execute("UPDATE Mods SET Disabled = ? WHERE ModRowId = ? AND ModId = ?", (disabled, row, m))
+        con.commit()
+    finally:
+        con.close()
+    state.unlink()
+    return list(rec["saved"])
+
+
+def try_restore_dlc(n: int | None) -> None:
+    """restore_dlc() at the end of a run, with a message; a failure leaves the state file for the next prepare()."""
+    if not n:
+        return
+    try:
+        back = restore_dlc(n)
+        if back:
+            print(f"Worker {n}: DLC on again: {', '.join(back)}")
+    except (OSError, ValueError, RuntimeError, sqlite3.Error) as e:
+        print(f"Worker {n}: could not turn the DLC on again now ({e}); the next prepare of the worker does it")
+
+
+def prepare(n: int, live: bool = False, copy_saves: tuple[str, ...] = (), dlc: tuple[str, ...] = ()) -> dict:
     """Makes or refreshes worker n. A new worker gets a copy of the real user's game folder (options, the Mods
     database, legal and account caches; not Logs, dumps or mods). Each call sets UIDebugger (1 only for a live
     game: port 9444 must belong to the game that live.py drives), windowed mode, no frame cap
     (WORKER_APP_OPTIONS), minimum graphics quality and VSync off (WORKER_GRAPHICS), saves without a minimap picture
     and no automatic camera movement (WORKER_USER_OPTIONS), and copies the real saves that
-    match copy_saves (for example the test saves CA_*.Civ7Save) into the worker's own Saves folder."""
+    match copy_saves (for example the test saves CA_*.Civ7Save) into the worker's own Saves folder. It turns the DLC
+    of an earlier --dlc-off on again, and then the DLC in dlc off (dlc_off)."""
     src = user_data(None)
     dst = user_data(n)
     for d in (profile(n) / "AppData" / "Local", profile(n) / "AppData" / "Roaming", profile(n) / "Temp"):
@@ -428,6 +572,12 @@ def prepare(n: int, live: bool = False, copy_saves: tuple[str, ...] = ()) -> dic
     enabled = enable_own_mods(dst)
     if enabled:
         print(f"Worker {n}: enabled its own mods again (a game update had disabled them): {', '.join(enabled)}")
+    back = restore_dlc(n)  # an earlier --dlc-off whose run did not turn it on again
+    if back:
+        print(f"Worker {n}: DLC on again (left off by an earlier --dlc-off): {', '.join(back)}")
+    off = dlc_off(n, tuple(dlc)) if dlc else []
+    if off:
+        print(f"Worker {n}: DLC off for this game (this worker's Mods.sqlite only): {', '.join(off)}")
     own = saves(n)
     real = saves(None)
     copied = []
@@ -439,7 +589,8 @@ def prepare(n: int, live: bool = False, copy_saves: tuple[str, ...] = ()) -> dic
                 if not t.exists() or t.stat().st_mtime < f.stat().st_mtime or t.stat().st_size != f.stat().st_size:
                     shutil.copy2(f, t)
                     copied.append(f.name)
-    return {"worker": n, "user_data": dst, "saves": own, "shared_saves": own == real, "copied": copied, "live": live}
+    return {"worker": n, "user_data": dst, "saves": own, "shared_saves": own == real, "copied": copied, "live": live,
+            "dlc_off": off}
 
 
 def link_caches(n: int) -> list[str]:
@@ -646,7 +797,24 @@ def main() -> int:
     p = sub.add_parser("env"); p.add_argument("worker", type=int)
     p = sub.add_parser("stop"); p.add_argument("workers", type=int, nargs="+")
     p = sub.add_parser("reset"); p.add_argument("workers", type=int, nargs="+")
+    # --db and --state: a test on a copy of a worker's Mods.sqlite (no worker file changes).
+    p = sub.add_parser("dlc-off", help="turn DLC off in one worker's Mods.sqlite (iterate.py/live.py --dlc-off do it for a run)")
+    p.add_argument("worker", type=int); p.add_argument("mods", nargs="+"); p.add_argument("--db", type=Path); p.add_argument("--state", type=Path)
+    p = sub.add_parser("dlc-restore", help="turn the DLC of an earlier dlc-off on again")
+    p.add_argument("worker", type=int); p.add_argument("--db", type=Path); p.add_argument("--state", type=Path)
+    p = sub.add_parser("dlc-list", help="the DLC in a worker's Mods.sqlite and their Disabled value")
+    p.add_argument("worker", type=int); p.add_argument("--db", type=Path)
     a = ap.parse_args()
+    if a.cmd == "dlc-off":
+        print(f"worker {a.worker}: DLC off: {', '.join(dlc_off(a.worker, a.mods, a.db, a.state))}")
+        return 0
+    if a.cmd == "dlc-restore":
+        print(f"worker {a.worker}: DLC on again: {', '.join(restore_dlc(a.worker, a.db, a.state)) or 'nothing to restore'}")
+        return 0
+    if a.cmd == "dlc-list":
+        for mod, rows in sorted(dlc_ids(_worker_mods_db(a.worker, a.db)).items()):
+            print(f"{mod}: Disabled {','.join(str(d) for _, d, _ in rows)}")
+        return 0
     if a.cmd == "reset":
         for n in a.workers:
             reset(n)

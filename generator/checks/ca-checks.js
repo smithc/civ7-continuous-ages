@@ -789,6 +789,18 @@ function catchupCheck(player, turn) {
       if (open.length) out.nodes[`${sys} ${age}`] = open;
     }
   }
+  // Civ trees (a civ's own civics, of its current or an earlier civ; copied DLC trees from 0.9.0, rule 2o): up to 3 open
+  // nodes per age that the civ can research (turns > 0; another civ's tree has none).
+  for (const age of Object.values(AGE_PREFIX)) {
+    const open = [];
+    for (const node of GameInfo.ProgressionTreeNodes) {
+      const t = node.ProgressionTreeNodeType;
+      if (open.length >= 3 || !t.startsWith(`NODE_CIVIC_${age}_`) || t.startsWith(`NODE_CIVIC_${age}_MAIN_`) || hasNode(id, t)) continue;
+      const sample = nodeSample(player, "civic", t);
+      if (typeof sample.turns === "number" && sample.turns > 0) open.push(sample);
+    }
+    if (open.length) out.nodes[`civic civ ${age}`] = open;
+  }
   // One line per node group: the game's log cuts a line at about 1000 characters.
   for (const [group, nodes] of Object.entries(out.nodes)) log("CATCHUP", JSON.stringify({ ...out, nodes: { [group]: nodes } }));
 }

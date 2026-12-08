@@ -147,6 +147,80 @@
       for (let i = 0; i < 8 && !caLive.ageEnded; i++) await caLive.endTurn();
       return { ageEnded: caLive.ageEnded, turn: Game.turn, points: m.getCurrentAgeProgressionPoints(), max: m.getMaxAgeProgressionPoints() };
     },
+    // A phase that ends its turns to the age end takes its "before" counts on the age's last turn, but the game still
+    // trains units when that turn ends, before the age ends (20261207-033618-w1: a Warrior finished then; the age-end
+    // record had it, the snapshot did not). trainNoUnits makes the player's settlements train nothing more: each one
+    // with a unit in its queue gets a project instead (BUILD with InsertMode Exclusive replaces the queue, the operation
+    // of project_achievements.js; the project with the most turns left), or, with no project it may start, its unit
+    // items are removed (InsertMode RemoveAt, as the base game's build queue panel). Never waits longer than timeoutMs
+    // (a hard timer as well). Returns { before, did, left, queues, timedOut, error }: the unit items before and after,
+    // and each settlement's whole queue at the end; a phase logs it as a setup check that fails when left is not an
+    // empty array (left is null after an error).
+    async trainNoUnits(pid = localId(), timeoutMs = 10000) {
+      const t0 = Date.now();
+      const ids = () => Players.get(pid)?.Cities?.getCityIds() ?? [];
+      const isUnit = (e) => e.orderType == OrderTypes.ORDER_TRAIN || e.orderType == OrderTypes.ORDER_FOOD_TRAIN;
+      const queueOf = (id) => { try { return Cities.get(id)?.BuildQueue?.getQueue() ?? []; } catch (e) { return []; } };
+      const unitItems = () => ids().flatMap((id) => queueOf(id).map((e, i) => ({ e, i }))
+        .filter(({ e }) => isUnit(e)).map(({ e, i }) => ({ city: id.id, index: i, unit: GameInfo.Units.lookup(e.unitType)?.UnitType ?? e.unitType })));
+      const queues = () => ids().map((id) => ({ city: id.id, town: !!Cities.get(id)?.isTown, items: queueOf(id).map((e) => ({ order: e.orderType,
+        unit: GameInfo.Units.lookup(e.unitType)?.UnitType ?? null, constructible: GameInfo.Constructibles.lookup(e.constructibleType)?.ConstructibleType ?? null,
+        project: GameInfo.Projects.lookup(e.projectType)?.ProjectType ?? null })) }));
+      const out = { before: [], did: [], left: null, queues: null, timedOut: false, ms: 0, error: null };
+      const work = async () => {
+        out.before = unitItems();
+        for (const id of ids()) {
+          if (Date.now() - t0 > timeoutMs) { out.timedOut = true; break; }
+          try {
+            const city = Cities.get(id);
+            const mine = out.before.filter((x) => x.city === id.id);
+            if (!city || mine.length === 0) continue;
+            const projects = Array.from(GameInfo.Projects).filter((p) => !(p.CityOnly && city.isTown)
+              && Game.CityOperations.canStart(id, CityOperationTypes.BUILD, { ProjectType: p.$index }, false)?.Success)
+              .map((p) => ({ p, turns: city.BuildQueue.getTurnsLeft(p.ProjectType) ?? -1 })).sort((a, b) => b.turns - a.turns);
+            if (projects.length) {
+              Game.CityOperations.sendRequest(id, CityOperationTypes.BUILD, { ProjectType: projects[0].p.$hash, InsertMode: CityOperationsParametersValues.Exclusive });
+              out.did.push({ city: id.id, project: projects[0].p.ProjectType, turns: projects[0].turns });
+            } else {
+              for (const x of [...mine].sort((a, b) => b.index - a.index)) {
+                const args = { InsertMode: CityOperationsParametersValues.RemoveAt, QueueLocation: x.index };
+                const ok = !!Game.CityOperations.canStart(id, CityOperationTypes.BUILD, args, false)?.Success;
+                if (ok) Game.CityOperations.sendRequest(id, CityOperationTypes.BUILD, args);
+                out.did.push({ city: id.id, removed: x.unit, index: x.index, ok });
+              }
+            }
+          } catch (e) { out.did.push({ city: id.id, error: `${e}` }); }
+        }
+        let left = unitItems();
+        while (left.length && Date.now() - t0 < timeoutMs) { await sleep(500); left = unitItems(); }
+        if (left.length) out.timedOut = true;
+        out.left = left;
+      };
+      try {
+        let timer = null;
+        const hard = new Promise((r) => { timer = setTimeout(() => { out.timedOut = true; r(); }, timeoutMs + 3000); });
+        await Promise.race([work(), hard]);
+        clearTimeout(timer);
+      } catch (e) { out.error = `${e}`; out.left = null; }
+      try { out.queues = queues(); } catch (e) { out.queues = `error ${e}`; }
+      out.ms = Date.now() - t0;
+      return out;
+    },
+    // A cross-check only (a guess from the game's turns left): the units that a player's cities would finish at the end
+    // of this turn (the current item is a unit with at most one turn left). Returns { types, read, error }.
+    unitsDueAtTurnEnd(pid = localId()) {
+      const out = { types: [], read: true, error: null };
+      try {
+        for (const id of Players.get(pid)?.Cities?.getCityIds() ?? []) {
+          const q = Cities.get(id)?.BuildQueue;
+          const def = q ? GameInfo.Units.lookup(q.currentProductionTypeHash) : null;
+          if (!def) continue;
+          const turns = q.getTurnsLeft(def.UnitType);
+          if (typeof turns === "number" && turns >= 0 && turns <= 1) out.types.push(def.UnitType);
+        }
+      } catch (e) { out.read = false; out.error = `${e}`; }
+      return out;
+    },
     // The engine's answers for training a unit in slot 0's capital (the UI's queries are reliable for slot 0).
     canTrain(unitType, pid = localId()) {
       const city = capitalOf(pid);

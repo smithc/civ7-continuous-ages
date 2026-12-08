@@ -133,9 +133,29 @@ def too_early(req, civ_age: str | None, civic_age: str | None = None) -> bool:
 _WORLD_UNITS = {}
 
 
+_NATIVE_UNITS = {}
+
+
+def native_unit_types(world: str, dlc: bool = True) -> set:
+    """Unit types in the game's own data for this world (base game, with or without all DLC; never the mod). A DLC
+    civ's unique unit of an earlier age is not among them (U-DLC-EARLIER), whatever the mod build does."""
+    if (world, dlc) not in _NATIVE_UNITS:
+        sim = c.simulate(c.DEFAULT_GAME_DIR, world, include_dlc=dlc)
+        _NATIVE_UNITS[(world, dlc)] = {u for (u,) in sim.db.execute("SELECT UnitType FROM Units")}
+    return _NATIVE_UNITS[(world, dlc)]
+
+
+def dlc_earlier_units(civ: str, world: str) -> set:
+    """The unique units of `civ` that a DLC defines (no world of the base game without DLC has them) and that the
+    game's own data of `world` lacks: the units of U-DLC-EARLIER. The base game's own earlier-age units are not among
+    them (the mod has copied the base game's content of the other ages from the start)."""
+    base = set().union(*(native_unit_types(a, dlc=False) for a in ("AGE_ANTIQUITY", "AGE_EXPLORATION", "AGE_MODERN")))
+    return {u for u in civ_unique_units(civ) if "UNIT_" + u not in native_unit_types(world) and "UNIT_" + u not in base}
+
+
 def world_unit_types(world: str) -> set:
-    """Unit types in the built mod's data for this world (U-DLC-EARLIER: a DLC civ's earlier-age units are not
-    copied into the later worlds)."""
+    """Unit types in the built mod's data for this world, all DLC on. From 0.9.0 the mod copies a DLC civ's earlier-age
+    units into the later worlds; a build of 0.8.0 or earlier, or --disable-rule dlccopy, does not (U-DLC-EARLIER)."""
     if world not in _WORLD_UNITS:
         mods = c.load_base_modules(include_dlc=True) + [c.parse_modinfo(MOD_DIR / "continuous-ages.modinfo")]
         sim = c.Simulator()
@@ -277,6 +297,78 @@ def town_purchase_known(bought: list, qfile: Path, base: int) -> tuple[list, lis
         town = t > 1 and first_row.get((w, p, city), 10 ** 6) > t + 1
         (known if shared and town else other).append((*b, shared))
     return known, [o[:6] for o in other]
+
+
+_BUILDING_COSTS = None
+# A repair costs a quarter of the building's base cost (the Museum below: 105 of 420); a new building costs the base cost
+# or more (the same game's first Museum: 609). A restart counts as a repair only up to this share of the base cost.
+REPAIR_COST_SHARE = 0.3
+
+
+def building_costs() -> dict:
+    """Constructible type -> its base cost (Constructibles.Cost), from the base game and DLC of each world age (a
+    later-age building is only in its own age's data: the mod copies it with its cost)."""
+    global _BUILDING_COSTS
+    if _BUILDING_COSTS is None:
+        _BUILDING_COSTS = {}
+        for w in ("AGE_ANTIQUITY", "AGE_EXPLORATION", "AGE_MODERN"):
+            sim = c.simulate(c.DEFAULT_GAME_DIR, w, include_dlc=True)
+            for typ, cost in sim.db.execute("SELECT ConstructibleType, Cost FROM Constructibles"):
+                if cost:
+                    _BUILDING_COSTS.setdefault(typ, cost)
+    return _BUILDING_COSTS
+
+
+def speed_cost_factor() -> float:
+    """The game speed's cost multiplier / 100 (Automation.log 'GameSpeed: X' when a suite sets it; else Standard), at
+    least 1: a repair at a fast speed may keep the Standard cost, and the threshold must not fall below it."""
+    f = LOGS / "Automation.log"
+    m = re.search(r"GameSpeed: (\w+)", f.read_text(encoding="utf-8", errors="replace")) if f.exists() else None
+    if not m:
+        return 1.0
+    sim = c.simulate(c.DEFAULT_GAME_DIR, "AGE_ANTIQUITY", include_dlc=True)
+    row = sim.db.execute("SELECT CostMultiplier FROM GameSpeeds WHERE GameSpeedType = ?", (m.group(1),)).fetchone()
+    return max(1.0, (row[0] / 100) if row and row[0] else 1.0)
+
+
+def production_repairs(leaks: list, qfile: Path, pfile: Path, base: int) -> tuple[list, list]:
+    """Splits production leaks into (repairs, other). A repair: the settlement started a building it already had,
+    bought (CityPurchase.csv) or built (a CityBuildQueue row whose production reaches the cost) at an earlier turn
+    of this or an earlier world, and the start's Production Needed is at most REPAIR_COST_SHARE of the building's base
+    cost (times the game speed's factor). The game repairs a damaged building through the production queue, at a quarter
+    of the building's base cost (run 20261206-231242-w3: Cirta bought a Museum as a town on Exploration turn 47, the
+    known limit U-TOWN-PURCHASE, and repaired it from turn 129 at 105 = 420 / 4; 28 such starts in that run). A start
+    at a higher cost is a new building, not a repair, and stays a leak (gotcha review of 0.9.0, item 10). The first
+    acquisition is judged on its own. Buildings only: units and improvements can be made again.
+    Each repair is returned with two more values: its Production Needed and the threshold's base (cost x speed)."""
+    order = {"AGE_ANTIQUITY": 0, "AGE_EXPLORATION": 1, "AGE_MODERN": 2}
+    had = defaultdict(list)  # (player, settlement, building) -> [(world rank, turn)]
+    needed = {}  # (world, turn, player, settlement, item) -> Production Needed of that row
+    rows = lambda f: (r for r in csv.reader(f.open(encoding="utf-8", errors="replace")) if len(r) > 2 and r[0].strip().isdigit())
+    for (w, t, p, city), row in zip(log_worlds(qfile, base), rows(qfile)):
+        try:
+            done = len(row) > 6 and float(row[5]) >= float(row[6])
+            needed.setdefault((w, t, p, city, row[4].strip()), float(row[6]) if len(row) > 6 else None)
+        except ValueError:
+            done = False
+        if done:
+            had[(p, city, row[4].strip())].append((order[w], t))
+    if pfile.exists():
+        names = item_names()
+        for (w, t, p, city), row in zip(log_worlds(pfile, base), rows(pfile)):
+            if len(row) > 3:
+                had[(p, city, names.get(row[3].strip(), row[3].strip()))].append((order[w], t))
+    repairs, other = [], []
+    costs, factor = (building_costs(), speed_cost_factor()) if leaks else ({}, 1.0)
+    for b in leaks:
+        w, t, p, city, item = b[:5]
+        before = item.startswith("BUILDING_") and any(x < (order[w], t) for x in had[(p, city, item)])
+        need, full = needed.get((w, t, p, city, item)), costs.get(item, 0) * factor
+        if before and need is not None and full and need <= REPAIR_COST_SHARE * full:
+            repairs.append((*b, need, full))
+        else:
+            other.append(b)
+    return repairs, other
 
 
 def production_leaks(qfile: Path, players: list, item_col: int = 4, names: dict | None = None,
@@ -445,28 +537,44 @@ def gov_report(players: list, transitions: list | None = None, entered_unseen: l
 
 def bank_report(banks: list) -> tuple[list[str], bool]:
     """Hidden culture and science (BANK records): yield that no node took, paid out one node per turn. A bank
-    that grows at 3 checks in a row past 3 turns of yield means a tree with no next node for the civ (the
-    0.2.1 civic dead end): FAIL (design goal 6). A bank from an earlier version's save only shrinks."""
+    that grows at 3 checks in a row past 3 turns of yield, and at the last of them has at least half of the open
+    nodes at 0 turns (or no open node) or more than 10 turns of yield, means a tree with no next node for the civ
+    (the 0.2.1 civic dead end, 20261031-132723: zero 20/24 and 24/24, 25 to 47 turns): FAIL (design goal 6). A bank
+    that grows while most open nodes still need turns is a chain of cheap nodes paid one per turn, which drains when
+    a costly node starts (20261206-225648-w6: science, zero 4/20, 4.3 turns, gone 7 turns later): listed, not a
+    failure. A record without open and zero (older builds) fails on growth alone, as before. A bank from an
+    earlier version's save only shrinks."""
     series = {}
     for r in banks:
         for kind in ("culture", "science"):
             e = r.get(kind) or {}
             if "lo" in e:
-                series.setdefault((r.get("age"), r["id"], kind), []).append((r["turn"], e["lo"], max(1, e.get("rate") or 1)))
+                series.setdefault((r.get("age"), r["id"], kind), []).append(
+                    (r["turn"], e["lo"], max(1, e.get("rate") or 1), e.get("open"), e.get("zero")))
     if not series:
         return [], False
     lines = ["## Hidden culture and science (yield no node took; design goal 6)", "",
              "| World age | Player | Yield | Largest bank (turns of yield) | At turn | Growing at 3 checks in a row |",
              "| --- | --- | --- | --- | --- | --- |"]
     failed = False
+
+    def dead_end(x) -> bool:
+        """At the last check of a growing run: most open nodes covered (0 turns), no open node, or over 10 turns."""
+        _, lo, rate, open_, zero = x
+        if open_ is None or zero is None:
+            return True
+        return open_ == 0 or zero >= open_ / 2 or lo > 10 * rate
+
     for (age, pid, kind), s in sorted(series.items(), key=lambda x: (str(x[0][0]), x[0][1], x[0][2])):
-        s.sort()
+        s.sort(key=lambda x: x[:3])
         top = max(s, key=lambda x: x[1] / x[2])
-        grow = any(all(s[i + k + 1][1] > s[i + k][1] for k in range(3)) and s[i + 3][1] > 3 * s[i + 3][2]
-                   for i in range(len(s) - 3))
+        runs = [i for i in range(len(s) - 3)
+                if all(s[i + k + 1][1] > s[i + k][1] for k in range(3)) and s[i + 3][1] > 3 * s[i + 3][2]]
+        grow = any(dead_end(s[i + 3]) for i in runs)
         failed |= grow
-        if top[1] > top[2] or grow:
-            lines.append(f"| {age} | {pid} | {kind} | {top[1]} ({top[1] / top[2]:.1f}) | {top[0]} | {'FAIL' if grow else 'no'} |")
+        if top[1] > top[2] or runs:
+            state = "FAIL" if grow else ("growing (cheap nodes, information)" if runs else "no")
+            lines.append(f"| {age} | {pid} | {kind} | {top[1]} ({top[1] / top[2]:.1f}) | {top[0]} | {state} |")
     if len(lines) == 4:
         lines.append("| all | - | - | under one turn of yield | - | no |")
     return lines + [""], failed
@@ -526,6 +634,8 @@ def catchup_report(recs: list, banks: list | None = None) -> tuple[list[str], bo
             continue  # older format (a cut line, or no node list)
         for group, items in r["nodes"].items():
             kind = group.split()[0]
+            # "civic civ <AGE>": civics of civ trees (ca-checks.js from 0.9.0); own rows, the main-tree groups unchanged.
+            tree = "civ" if group.split()[1:2] == ["civ"] else "main"
             if (r.get("age"), r.get("turn"), r.get("id"), kind) in banked:
                 left_out += len(items) if isinstance(items, list) else 0
                 continue
@@ -534,14 +644,16 @@ def catchup_report(recs: list, banks: list | None = None) -> tuple[list[str], bo
                 a = node_age(group, s.get("n", ""))
                 if a is None or "FUTURE" in s.get("n", "") or not isinstance(s.get("cost"), (int, float)) or s["cost"] <= 0:
                     continue
-                samples.append((r["age"], w, kind, a, s, y, str(r.get("setting"))))
+                samples.append((r["age"], w, (kind, tree), a, s, y, str(r.get("setting"))))
     if not samples:
         return ["## Catch-up Research (CATCHUP)", "", "- no CATCHUP records with node lists: not checked", ""], False
     base = {}
     for _, w, kind, a, s, _, _ in samples:
         if a >= w and s.get("d") == 0:
-            base.setdefault((kind, s["n"]), []).append(s["cost"])
+            base.setdefault((kind[0], s["n"]), []).append(s["cost"])
     base = {n: med(v) for n, v in base.items()}
+    dlc_nodes = catchup_dlc_nodes()
+    dlc = {"speed": [], "want": set(), "nodes": set()}
     groups = {}
     for age, w, kind, a, s, y, setting in samples:
         e = groups.setdefault((w, age, a < w, kind), {"settings": set(), "rate": [], "cost": [], "speed": []})
@@ -551,11 +663,16 @@ def catchup_report(recs: list, banks: list | None = None) -> tuple[list[str], bo
         if isinstance(turns, (int, float)) and turns >= 2 and isinstance(y, (int, float)) and y > 0:
             rate = (s["cost"] - (s.get("prog") or 0)) / (turns - 0.5) / y
             e["rate"].append(rate)
-        b = base.get((kind, s["n"])) if s.get("d") == 0 else None
+        b = base.get((kind[0], s["n"])) if s.get("d") == 0 else None
         if b:
             e["cost"].append(s["cost"] / b)
             if rate is not None:
                 e["speed"].append(rate * b / s["cost"])
+                # A node of a copied DLC civ tree in a world after its own age: the DLC catch-up modifiers apply.
+                if a < w and f"NODE_CIVIC_{s['n']}" in dlc_nodes.get(age, set()):
+                    dlc["speed"].append(rate * b / s["cost"])
+                    dlc["want"].add(CATCHUP_BONUS.get(setting))
+                    dlc["nodes"].add(s["n"])
     lines = ["## Catch-up Research (CATCHUP)", "",
              "Research speed against the base cost, by node group (medians). Rate: (cost - progress) / (turns - 0.5) / yield; "
              "cost: against the node's cost where no bonus applies; speed: rate times base / cost. Expected: 1 + bonus "
@@ -568,7 +685,10 @@ def catchup_report(recs: list, banks: list | None = None) -> tuple[list[str], bo
     for (w, age, earlier, kind), e in sorted(groups.items(), key=lambda x: (x[0][0], not x[0][2], x[0][3])):
         bonuses = {CATCHUP_BONUS.get(s) for s in e["settings"]}
         bonus = next(iter(bonuses)) if len(bonuses) == 1 else None
-        nodes = f"{kind}s of earlier ages, Breakthroughs into this age" if earlier else f"{kind}s of this age and later"
+        if kind[1] == "civ":
+            nodes = f"{kind[0]}s of civ trees of earlier ages" if earlier else f"{kind[0]}s of civ trees of this age and later"
+        else:
+            nodes = f"{kind[0]}s of earlier ages, Breakthroughs into this age" if earlier else f"{kind[0]}s of this age and later"
         want = None if bonus is None else (1 + bonus if earlier else 1.0)
         fmt = lambda v, d=2: f"{med(v):.{d}f}" if v else "-"
         if want is None:
@@ -582,7 +702,38 @@ def catchup_report(recs: list, banks: list | None = None) -> tuple[list[str], bo
             result = f"FAIL ({ratio:.2f} of expected)" if bad else "ok"
         lines.append(f"| {age} | {nodes} | {', '.join(sorted(e['settings']))} | {want if want is not None else '-'} | "
                      f"{len(e['rate'])}, {len(e['speed'])} | {fmt(e['rate'])} | {fmt(e['cost'])} | {fmt(e['speed'])} | {result} |")
+    # The catch-up of copied DLC civ trees (its own modifiers, loaded only with the DLC: build_mod.py catchup()).
+    if not any(dlc_nodes.values()):
+        lines += ["", "- DLC civ-tree nodes (catch-up of the DLC copies): none in this build (a build without the DLC copies)"]
+    elif not dlc["speed"]:
+        lines += ["", "- DLC civ-tree nodes (catch-up of the DLC copies): not exercised in this run (no sample of such a node "
+                  "in a world after its age)"]
+    else:
+        want = 1 + next(iter(dlc["want"])) if len(dlc["want"]) == 1 and None not in dlc["want"] else None
+        if want is None or len(dlc["speed"]) < CATCHUP_MIN_SAMPLES:
+            result = "not judged (" + ("mixed or unknown setting" if want is None else "too few samples") + ")"
+        else:
+            ratio = med(dlc["speed"]) / want
+            bad = not (CATCHUP_WINDOW[0] <= ratio <= CATCHUP_WINDOW[1])
+            failed |= bad
+            result = f"FAIL ({ratio:.2f} of expected)" if bad else "ok"
+        lines += ["", f"- DLC civ-tree nodes (catch-up of the DLC copies): {len(dlc['speed'])} samples of "
+                  f"{', '.join(sorted(dlc['nodes'])[:6])}; speed {med(dlc['speed']):.2f}, expected {want if want else '-'}: {result}"]
     return lines + [""], failed
+
+
+def catchup_dlc_nodes() -> dict[str, set]:
+    """World age -> the nodes that the built mod's DLC catch-up modifiers name (data/<EX|MO>/continuous-ages-catchup-dlc-*.xml,
+    from 0.9.0); empty for a build without the DLC copies."""
+    out = {}
+    for w, short in (("AGE_EXPLORATION", "EX"), ("AGE_MODERN", "MO")):
+        nodes = set()
+        for f in sorted((MOD_DIR / "data" / short).glob("continuous-ages-catchup-dlc-*.xml")):
+            for el in c.ET.parse(f).getroot().iter():
+                if el.get("name") == "ProgressionTreeNodeType" and el.text:
+                    nodes |= set(el.text.split(","))
+        out[w] = nodes
+    return out
 
 
 # The civ age banner's age names (English text of GameInfo.Ages; another language is listed, not compared).
@@ -705,6 +856,62 @@ def transition_count_report(transitions: list, expect: int | None) -> tuple[list
     if n < expect:
         return [f"- TRANSITION COUNT FAIL: {n} world transitions, expected at least {expect}"], True
     return [f"- world transitions: {n}, expected at least {expect}"], False
+
+
+# The human slot of this run (slot 0: a suite with HumanPlayers, or --observe 0), set by main(); -1: none. None: not
+# known (a re-analysis: human_slot() reads the run's REPORT.md and source/).
+HUMAN_SLOT: int | None = None
+
+
+def suite_human_slot(suite_file: Path | None, observe: str | None, sets: list[str] | tuple = ()) -> int:
+    """0 when the run has a human slot (the automation plays it, and the checks see the game as that player): --observe 0,
+    HumanPlayers=N (N > 0) in the suite file or a --set value. Else -1."""
+    if observe == "0" or any(re.fullmatch(r"\s*HumanPlayers\s*=\s*[1-9]\d*\s*", s) for s in sets):
+        return 0
+    try:
+        text = suite_file.read_text(encoding="utf-8", errors="replace") if suite_file else ""
+    except OSError:
+        text = ""
+    return 0 if re.search(r"HumanPlayers\s*=\s*[1-9]", text) else -1
+
+
+def human_slot() -> int | None:
+    """The human slot of the run whose logs the analysis reads, or None. A re-analysis (LOGS = <run>/logs) has no
+    command line: the run's REPORT.md has it (--observe, --set, the suite), and its source/ has the suite file."""
+    if HUMAN_SLOT is not None:
+        return HUMAN_SLOT if HUMAN_SLOT >= 0 else None
+    report = LOGS.parent / "REPORT.md"
+    if not report.exists():
+        return None
+    head = report.read_text(encoding="utf-8", errors="replace")[:4000]
+    cmd = (re.search(r"^- Command: (.*)$", head, re.M) or [None, ""])[1]
+    suite = re.search(r"--suite[ =](\S+)", cmd) or re.search(r"suite: ([^;\s]+)", head)
+    observe = re.search(r"--observe[ =](\S+)", cmd)
+    slot = suite_human_slot(LOGS.parent / "source" / "autoplay" / suite[1] if suite else None, observe[1] if observe else None,
+                            re.findall(r"--set[ =](\S+)", cmd))
+    return slot if slot >= 0 else None
+
+
+def human_slot_report(slot: int | None, ends: list, states: list, transitions: list) -> tuple[list[str], bool]:
+    """A run with a human slot proves the human's transitions only if the human player reaches each age end. When the
+    slot has no AGEEND record at an age end that the world reached (the player was eliminated, or its record was not
+    written), the run is not a valid test of a human game: a FAIL, not a PASS (gotcha review of 0.9.0, item 2: run
+    20261207-002500-w2, player 0 eliminated in Antiquity around turn 100, passed)."""
+    if slot is None:
+        return [], False
+    worlds = list(dict.fromkeys([t.get("from") for t in transitions] + [e.get("age") for e in ends]))
+    mine = [s for s in states if s.get("id") == slot]
+    last = f"{mine[-1].get('age')} turn {mine[-1].get('turn')}" if mine else "none"
+    lines, failed = [], False
+    for w in (w for w in worlds if w):
+        if not any(e.get("id") == slot and e.get("age") == w for e in ends):
+            failed = True
+            lines.append(f"- HUMAN SLOT FAIL: TEST NOT VALID: the human slot (player {slot}) has no AGEEND record at the end of "
+                         f"{w} (its last STATE record: {last}; eliminated?): this run did not take a human player through "
+                         "that transition. Run it again (another seed if the human keeps losing)")
+    if not failed and worlds:
+        lines.append(f"- human slot (player {slot}): an AGEEND record at each age end ({', '.join(w for w in worlds if w)})")
+    return lines, failed
 
 
 def reload_resource_batches() -> list[dict]:
@@ -1365,6 +1572,7 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
     # Age transitions: each civ's state at the age end against the first check of the next age.
     ends, states = records("AGEEND"), records("STATE")
     transitions = records("TRANSITION")
+    dlc_cases = []  # U-DLC-EARLIER cases (the unit check below); the summary ends the section
     lines += ["", "## Age transitions", "", f"- transitions started: {len(transitions)} "
               + ", ".join(f"{t['from']} (turn {t['turn']})" for t in transitions)]
     # Gold after each reload, before any civ plays (written by the transition script, one batch per transition).
@@ -1376,6 +1584,52 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
         cur[r["id"]] = r
     if cur:
         reload_batches.append(cur)
+    # The unit inventory: ui/ca-civ-age.js writes INVREC at the age end; the transition script writes UNITSTEP, INVENTORY
+    # and INVRESTORE at the load (keyed by the world and the player).
+    inv_load = {(r.get("world"), r.get("id")): r for r in records("INVENTORY")}
+    inv_restores = defaultdict(list)
+    for r in records("INVRESTORE"):
+        inv_restores[(r.get("world"), r.get("id"))].append(r)
+    inv_written = {}  # (ending world, player) -> the last INVREC of the age end (not a scenario's mid-age "probe" write)
+    for r in records("INVREC"):
+        if r.get("source") in ("automation", "age-ended") and r.get("id") is not None:
+            inv_written[(r.get("world"), r.get("id"))] = r
+    # A build with the unit inventory: the transition script writes one INVENTORY record per player at every load of
+    # such a build, whatever the age-end writer did. INVREC alone is not enough: a writer that fails before its first
+    # record would turn the inventory checks and their stricter tolerances off (gotcha review of 0.9.0, item 7). With
+    # INVENTORY records, a player without an INVREC record fails below ("no record written": the writer failed).
+    has_inventory = any(f"[CA-CHECK][{k}] " in l for l in checks for k in ("INVENTORY", "INVREC"))
+    # A negative-control build (--disable-rule inventory): the UI still writes its record, and the transition script uses
+    # the shadow plan with why "rule off" at every load. The inventory checks do not apply (run 20261207-021005-w2 gave
+    # an INVENTORY FAIL for every player and load); the stricter tolerances stay off too (no player is in mode inventory).
+    inv_rule_off = bool(inv_load) and all(r.get("why") == "rule off" for r in inv_load.values())
+    if inv_rule_off:
+        has_inventory = False
+        lines.append(f"- unit inventory: rule off in this build (negative control): the shadow plan decided at each of "
+                     f"{len(inv_load)} loads of a player; the inventory checks do not apply")
+    # A record of the unit step that the log cut (about 1000 characters) cannot be read, and a check would miss it.
+    # SHADOWS only in a build with UNITSTEP records: older builds wrote longer SHADOWS lines (cut in 20261204-004616-w6).
+    def parses(s):
+        try:
+            json.loads(s, strict=False)
+            return True
+        except json.JSONDecodeError:
+            return False
+    new_unit_step = any("[CA-CHECK][UNITSTEP] " in l for l in checks)
+    # Commander promotions: the transition script's CMDRESTORE (level and XP of a restored commander) by world and player;
+    # the UI's CMDPROMO (the recorded promotions applied on the human's turn) listed with their refusals.
+    cmd_restores = defaultdict(list)
+    for r in records("CMDRESTORE"):
+        cmd_restores[(r.get("world"), r.get("id"))].append(r)
+    for r in records("CMDPROMO"):
+        if r.get("refused") or r.get("why"):
+            lines.append(f"- commander promotions (UI, player {r.get('id')}, {r.get('type')}): applied {r.get('applied')}, "
+                         f"refused {r.get('refused')}{', ' + r['why'] if r.get('why') else ''}")
+    for kind in ("UNITSTEP", "INVENTORY", "INVRESTORE", "INVREC", "CMDRESTORE", "CMDSLOTS", "CMDPROMO") + (("SHADOWS",) if new_unit_step else ()):
+        bad = [l for l in checks if f"[CA-CHECK][{kind}] " in l and not parses(l.split(f"[CA-CHECK][{kind}] ", 1)[1])]
+        if bad:
+            failed = True
+            lines.append(f"- RECORD FAIL: {len(bad)} {kind} records cut or broken in the log (first: {bad[0][:160]})")
     res_batches = reload_resource_batches()
     slots, unseen = reload_slots(transitions, res_batches, len(reload_batches))
     for age in unseen:
@@ -1386,6 +1640,9 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
     count_lines, count_failed = transition_count_report(transitions + [{"from": None}] * len(unseen), expect_transitions)
     lines += count_lines
     failed |= count_failed
+    human_lines, human_failed = human_slot_report(human_slot(), ends, states, transitions)
+    lines += human_lines
+    failed |= human_failed
     order = ["AGE_ANTIQUITY", "AGE_EXPLORATION", "AGE_MODERN"]
     tree_of = civic_trees() if transitions else {}
     civ_nodes = {}
@@ -1514,6 +1771,43 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
                              f"{a['gold']} at the first check")
                 lines.append(f"  - units: {b['units']} at the age end, {reload[pid].get('units')} after the reload "
                              f"(shadows: {reload[pid].get('shadows')}), {a['units']} at the first check")
+            # The unit inventory. With it, the step makes exactly the units missing per class, so the known limits below
+            # that absorb units off by class (U-SHADOW-CLASS, U-TOT-SHADOW, U-DLC-EARLIER, U-UNIQUE-COMMANDER) do not
+            # apply to this player: a unit off is a failure.
+            inv_w, inv_l = inv_written.get((t["from"], pid)), inv_load.get((nxt, pid))
+            inv_mode = (inv_l or {}).get("mode") == "inventory"
+            if has_inventory and pid in reload:
+                if not (inv_w or {}).get("written"):
+                    failed = True
+                    lines.append(f"  - INVENTORY FAIL: no record written at the age end for player {pid}: {inv_w}")
+                elif not inv_mode and (inv_l or {}).get("why") == "empty record" and inv_w.get("recorded") == 0:
+                    # Nothing to record (every unit skipped: great people, religious units): the shadow plan decides.
+                    lines.append(f"  - unit inventory: an empty record (no unit to record at the age end): the shadow plan decided")
+                elif not inv_mode:
+                    failed = True
+                    lines.append(f"  - INVENTORY FAIL: the age-end record was written, but the load used mode "
+                                 f"{(inv_l or {}).get('mode')} ({(inv_l or {}).get('why')})")
+                for r in inv_restores.get((nxt, pid), []):
+                    if r.get("how") == "failed":
+                        failed = True
+                        lines.append(f"  - INVENTORY FAIL: a unit was not restored: {r}")
+                    elif not r.get("planned") and r.get("from") is None:
+                        lines.append(f"  - unit inventory: a unit restored with no recorded type (from null): {r}")
+                # A restored commander has at least its recorded level and XP (commander promotions).
+                for r in cmd_restores.get((nxt, pid), []):
+                    rl, af = r.get("recorded") or {}, r.get("after") or {}
+                    lvl, xp = af.get("level"), af.get("xp") or 0
+                    low = lvl is None or lvl < (rl.get("level") or 0) or (lvl == (rl.get("level") or 0) and xp < (rl.get("xp") or 0))
+                    if r.get("ok") is False or low:
+                        failed = True
+                        lines.append(f"  - COMMANDER FAIL: a restored commander has less than its recorded level or XP "
+                                     f"({r.get('from')}: recorded {rl}, after {af or None}, {r.get('why') or r.get('error') or ''})")
+                    else:
+                        lines.append(f"  - commander restored: {r.get('from')} level {lvl} (recorded {rl.get('level')}), XP {xp}, "
+                                     f"{r.get('calls')} changeExperience calls")
+                if inv_l:
+                    lines.append(f"  - unit inventory: mode {inv_l.get('mode')}, deficit {inv_l.get('deficit')}, surplus "
+                                 f"{inv_l.get('surplus')}, made {inv_l.get('atShadows', 0)} at shadows and {inv_l.get('later', 0)} later")
             # Unit and constructible types after the reload (before any civ plays). Without them, the first
             # check (after each civ's first turn) is used, and the report says so.
             r_units = reload_units[si].get(pid) if si is not None and si < len(reload_units) else None
@@ -1571,9 +1865,12 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
                 # Known limit (U-SHADOW-CLASS): the shadow of a removed unique unit does not carry its class,
                 # so a unit made from a leftover shadow can have another class (iteration 20261025-005832:
                 # Medjay -> Catapult). At most as many swaps as units made from shadows, totals equal.
-                made = ((reload.get(pid) or {}).get("shadows") or {}).get("made", 0) if r_units else 0
+                # Units made at the load: by the shadow step (made) and by the unit inventory away from a shadow
+                # (restoredLater: commanders and units with no shadow left).
+                sh = (reload.get(pid) or {}).get("shadows") or {}
+                made = (sh.get("made", 0) + sh.get("restoredLater", 0)) if r_units else 0
                 swaps = sum(more.values())
-                if more and swaps == sum(fewer.values()) and swaps <= made:
+                if more and swaps == sum(fewer.values()) and swaps <= made and not inv_mode:
                     lines.append(f"  - KNOWN LIMIT (U-SHADOW-CLASS): units made from leftover shadows with another class: "
                                  f"{dict(fewer)} -> {dict(more)}")
                     more, fewer = {}, {}
@@ -1586,17 +1883,34 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
                 # (a lost Mamluk of Abbasid passed with that form, 20261107-222452-w2).
                 own_b = civ_unique_units(civ_b) if civ_a != civ_b else set()
                 legacy_gone = sum(n for u, n in gone0.items() if u in legacy_unique_units() and u not in own_b) if r_units else 0
-                if ((more or fewer) and civ_a and legacy_gone
+                if ((more or fewer) and civ_a and legacy_gone and not inv_mode
                         and sum(more.values()) <= legacy_gone and sum(fewer.values()) <= legacy_gone):
                     lines.append(f"  - KNOWN LIMIT (U-TOT-SHADOW): {legacy_gone} legacy-civ unique units gone, "
                                  f"units off by class: more {dict(more)}, fewer {dict(fewer)}")
                     more, fewer = {}, {}
+                # The U-DLC-EARLIER case, found from the game's data without the mod and the records (PLAYER: the civ
+                # changed; the units at the age end), so that a run says whether it had one (dlc_cases): a civ that
+                # changed civ held unique units that a DLC defines and that the game's data of the new world lacks.
+                # From 0.9.0 the mod copies them into the later worlds (rule 2o): then the known limit below does not
+                # match (it needs units missing in the built data), and the case must pass like any other.
+                if r_units and civ_a and civ_b and civ_a != civ_b:
+                    earlier = dlc_earlier_units(civ_b, nxt)
+                    held = {u: n for u, n in _C(ub).items() if u in earlier}
+                    if held:
+                        copied = all("UNIT_" + u in world_unit_types(nxt) for u in held)
+                        off = "same" if not more and not fewer else f"more {dict(more)}, fewer {dict(fewer)}"
+                        dlc_cases.append({"pid": pid, "civ": civ_b, "copied": copied, "ok": not more and not fewer})
+                        lines.append(f"  - U-DLC-EARLIER CASE: {civ_b} -> {civ_a} held {sum(held.values())} unique units of an "
+                                     f"earlier age that the game's {nxt} data lacks ({held}); the mod's data "
+                                     f"{'has them (copies)' if copied else 'lacks them (no copies)'}; military units by class "
+                                     f"after the reload: {off}")
+
                 # Known limit (U-DLC-EARLIER, docs/known-limits.md): a DLC civ's unique units of an earlier age are
                 # not in the later worlds' data. At a civ change the game converts or removes them, and the shadow
                 # step does not see them as unique, so units come back extra (iteration 20261031-152452: Bulgaria
                 # to Prussia, 7 Boyars, 5 extra units; 121009). Only for a civ that changed, and at most as many
                 # units off, each way, as such units gone.
-                if (more or fewer) and r_units and civ_a and civ_b and civ_a != civ_b:
+                if (more or fewer) and r_units and civ_a and civ_b and civ_a != civ_b and not inv_mode:
                     absent = {u for u in civ_unique_units(civ_b) if "UNIT_" + u not in world_unit_types(nxt)}
                     dlc_gone = sum(n for u, n in gone0.items() if u in absent)
                     if dlc_gone and sum(more.values()) <= dlc_gone and sum(fewer.values()) <= dlc_gone:
@@ -1653,8 +1967,9 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
                     lines.append(f"  - rule 2m: religious units removed at the load into {nxt} (their world age is "
                                  f"{', '.join(sorted({a for u in rule_2m for a in rel_native[u]}))}): {rule_2m}")
                 lost_civil = {u: n for u, n in lost_civil.items() if u not in rule_2m}
+                # With the unit inventory a lost commander comes back: U-UNIQUE-COMMANDER does not apply then.
                 known_civil = {u: n for u, n in lost_civil.items() if u in need_cache["great_people"] or u == "PHYSICIAN"
-                               or need_cache["replaces"].get("UNIT_" + u, "").replace("UNIT_", "") in commanders}
+                               or (need_cache["replaces"].get("UNIT_" + u, "").replace("UNIT_", "") in commanders and not inv_mode)}
                 rest_civil = {u: n for u, n in lost_civil.items() if u not in known_civil}
                 if known_civil:
                     lines.append(f"  - KNOWN LIMIT (U-GREAT-PERSON, U-CRISIS-UNIT, U-UNIQUE-COMMANDER): removed {when}: {known_civil}")
@@ -1845,6 +2160,16 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
             for k in ("buildings", "cap", "promotions"):
                 if isinstance(a.get(k), int) and isinstance(b.get(k), int) and a[k] < b[k]:
                     lines.append(f"  - lower after the transition: {k} {b[k]} -> {a[k]}")
+    # The test of the DLC copies needs a case; a run without one proves nothing about them.
+    if dlc_cases:
+        with_copies = [x for x in dlc_cases if x["copied"]]
+        lines += ["", f"- U-DLC-EARLIER (a DLC civ's unique units of an earlier age at a civ change): {len(dlc_cases)} cases "
+                  f"({', '.join(sorted({x['civ'] for x in dlc_cases}))}); with the DLC copies {len(with_copies)}, units by "
+                  f"class kept in {sum(x['ok'] for x in with_copies)}; without the copies (known limit) "
+                  f"{len(dlc_cases) - len(with_copies)}"]
+    else:
+        lines += ["", "- U-DLC-EARLIER: not exercised in this run (no DLC civ changed civ while it held unique units of "
+                  "an earlier age)"]
     lines.append("")
     # Design goal 1: the base game's resets (cities to towns, gold and influence caps, old resources removed).
     reset_lines, reset_failed = reload_reset_report(transitions, ends, reload_batches, records("RESOURCES"),
@@ -1996,12 +2321,17 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
                       if players and players[0].get("age") in ("AGE_ANTIQUITY", "AGE_EXPLORATION", "AGE_MODERN") else 0)
         unjudged = []
         leaks = production_leaks(qfile, checked, unjudged=unjudged)
+        made_repairs, leaks = production_repairs(leaks, qfile, LOGS / "CityPurchase.csv", base_world) if leaks else ([], [])
         lines += ["## Later-age items started before the civ's gate (leaks)", ""]
         lines += [f"- LEAK FAIL: {w}, turn {t}, player {p} ({city}): {item} with civ age {ca}" for w, t, p, city, item, ca in leaks[:25]]
         if leaks:
             failed = True
         else:
             lines.append("- none")
+        # Not a list line: runs.py counts each "- " line of a leak section as a failure line.
+        lines += [f"REPAIR (information): {w}, turn {t}, player {p} ({city}): {item} with civ age {ca}; the settlement "
+                  f"had it before (bought or built), production needed {need:g} of base cost {full:g}"
+                  for w, t, p, city, item, ca, need, full in made_repairs[:25]]
         if unjudged:
             lines.append(f"Not judged (information): {len(unjudged)} gated items after the last check of their world (the run "
                          f"ended inside it, no age-end record), for example {unjudged[0]}")
@@ -2076,7 +2406,15 @@ def main() -> int:
                          "for example 3 for the three-age suites at 700 turns")
     ap.add_argument("--worker", type=int, default=None, metavar="N",
                     help="run as worker N (parallel games; gamepool.py): own user folders, Mods, Logs and Saves")
+    ap.add_argument("--dlc-off", action="append", default=[], metavar="ID",
+                    help="with --worker: this DLC (its ModId, for example gaul) is off in the worker's own Mods.sqlite for "
+                         "this game (a player who owns only some DLC); on again at the end, or at the worker's next prepare")
     args = ap.parse_args()
+    global HUMAN_SLOT  # the analysis checks that a human slot reaches each age end
+    HUMAN_SLOT = suite_human_slot(HERE / "autoplay" / args.suite, args.observe, args.set)
+    if args.dlc_off and not WORKER:
+        print("--dlc-off works only with --worker N: the real user's DLC settings never change.")
+        return 2
     fast = None if args.no_fast_test else args.fast_test
 
     if WORKER:
@@ -2096,8 +2434,13 @@ def main() -> int:
         print(f"Civilization VII is running{f' in worker {WORKER}' if WORKER else ''}. Close it first.")
         return 2
     if WORKER:
-        info = gamepool.prepare(WORKER, live=False, copy_saves=TEST_SAVES)
-        print(f"Worker {WORKER}: {info['user_data']}; saves {info['saves']}")
+        try:
+            info = gamepool.prepare(WORKER, live=False, copy_saves=TEST_SAVES, dlc=tuple(args.dlc_off))
+        except ValueError as e:  # an unknown DLC id
+            print(f"Worker {WORKER}: {e}")
+            return 2
+        print(f"Worker {WORKER}: {info['user_data']}; saves {info['saves']}"
+              + (f"; DLC off: {', '.join(info['dlc_off'])}" if info.get("dlc_off") else ""))
     # The generator source of this run, copied before the build (edits made during a run must not
     # end up in it), with a hash for the report header.
     shutil.copytree(HERE, workdir / "source", dirs_exist_ok=True,
@@ -2107,11 +2450,8 @@ def main() -> int:
         if f.is_file():
             digest.update(f.relative_to(workdir / "source").as_posix().encode() + b"\0" + f.read_bytes())
     source_hash = digest.hexdigest()[:12]
-    if os.environ.get("CIV7_SOURCE_GIT"):  # a regression set's source copy: the git state when the set copied it
-        head, dirty = os.environ["CIV7_SOURCE_GIT"], os.environ.get("CIV7_SOURCE_DIRTY") == "1"
-    else:
-        head = run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"]).stdout.strip()
-        dirty = bool(run(["git", "-C", str(REPO), "status", "--porcelain", "generator"]).stdout.strip())
+    # The generator's own branch and commit (also from another worktree with CIV7_REPO_ROOT set), or a regression set's.
+    git_state = gamepool.source_git(HERE)
     print("1/3 Build and validate ...")
     extra = (["--probe", args.probe] if args.probe else []) + [x for r in args.disable_rule for x in ("--disable-rule", r)] \
         + (["--control"] if args.control else [])
@@ -2119,6 +2459,8 @@ def main() -> int:
     (workdir / "build.txt").write_text(build_out, encoding="utf-8")
     if not ok:
         print("Build or validation failed:\n" + build_out[-2000:])
+        if args.dlc_off:
+            gamepool.try_restore_dlc(WORKER)
         return 1
 
     print(f"2/3 Autoplay {args.turns} turns ...")
@@ -2150,6 +2492,8 @@ def main() -> int:
         break
     if retried:
         autoplay_out = f"RETRIED: {retried}\n\n" + autoplay_out
+    if args.dlc_off:  # the game has closed: the worker's DLC on again (else at the worker's next prepare)
+        gamepool.try_restore_dlc(WORKER)
     ui_log = LOGS / "UI.log"
     if res.returncode == 2 or not ui_log.exists() or ui_log.stat().st_mtime < start.timestamp():
         # No game ran (the runner timed out waiting for the game to start): the logs are an older run's.
@@ -2175,9 +2519,10 @@ def main() -> int:
               f"- Turns: {args.turns}; suite: {args.suite}; fast test: {fast}; autoplay exit code: {res.returncode}",
               # The whole command: a control build, --set, --observe and --disable-rule change what the run proves.
               f"- Command: python iterate.py {' '.join(sys.argv[1:])}" + (" (CONTROL BUILD: base-game rules)" if args.control else ""),
-              f"- Source: hash {source_hash} (source/), git {head}{' + uncommitted changes' if dirty else ''}",
+              f"- Source: hash {source_hash} (source/), git {git_state}",
               ] + ([f"- Worker: {WORKER} (own user folders, Mods and Saves in {gamepool.worker_dir(WORKER)}; game started "
-                    "from its executable)"] if WORKER else []) + [
+                    "from its executable)"] if WORKER else []) \
+        + ([f"- DLC off in this worker (its own Mods.sqlite): {', '.join(args.dlc_off)}"] if args.dlc_off else []) + [
               f"- Known limits hit (listed, not counted as failures): {sum('KNOWN LIMIT' in l for l in lines)}",
               ] + [f"- Build, {m}" for m in re.findall(r"world \w+: .*?violations", build_out)] + [""]
     report = workdir / "REPORT.md"
