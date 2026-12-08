@@ -10,6 +10,7 @@ python gamepool.py check                       # READY? (Steam, the game, the Do
 python iterate.py <suite and flags> --worker 1 # as any iterate.py run, in worker 1
 python live.py --worker 3 all                  # the live scenarios, in worker 3
 python regression.py run --workers 6           # the release set, 6 games at once
+python regression.py run --worker-ids 2,4,6    # the release set on these workers only; games of other workers may run
 python gamepool.py status                      # each worker: game process, turn, last log change
 ```
 

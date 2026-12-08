@@ -41,6 +41,7 @@ import base64
 import json
 import os
 import re
+import select
 import shutil
 import socket
 import struct
@@ -71,6 +72,11 @@ TEST_SAVES = ("CA_*.Civ7Save",)  # the named test saves, copied into a worker's 
 # --dlc-off ID (with --worker N, before the command): these DLC are off in the worker's own Mods.sqlite while its games
 # run (gamepool.dlc_off); quit and the next prepare of the worker turn them on again. Set by main().
 DLC_OFF: list[str] = []
+# A scenario phase writes a start line to UI.log as its first statement. When that line is not there after this many
+# seconds, the game did not start the phase, and the phase stops at once instead of after the scenario's timeout (20 to
+# 30 minutes). On 2026-12-07 the inspector did not take a message of one size (see WebSocket.send), and 5 runs of
+# dlc_units_transition.js waited 20.5 minutes each with no check written.
+PHASE_START_SECONDS = 120
 
 
 def source_line() -> str:
@@ -170,10 +176,31 @@ class WebSocket:
             self.sock.close()
 
 
-def evaluate(expression: str, timeout: float = 60, is_async: bool = False) -> dict:
-    """Evaluates in the game's UI view. is_async: the expression is the body of an async function."""
+def ui_log_size() -> int:
+    try:
+        return (LOGS / "UI.log").stat().st_size
+    except OSError:
+        return 0
+
+
+def ui_log_has(text: str, offset: int) -> bool:
+    """True when UI.log has the text after byte offset (from the start if the file is now shorter: a new log)."""
+    try:
+        with (LOGS / "UI.log").open("rb") as f:
+            f.seek(offset if f.seek(0, 2) >= offset else 0)
+            return text.encode("utf-8") in f.read(50_000_000)
+    except OSError:
+        return False
+
+
+def evaluate(expression: str, timeout: float = 60, is_async: bool = False, start_mark: str | None = None) -> dict:
+    """Evaluates in the game's UI view. is_async: the expression is the body of an async function. start_mark (a
+    scenario phase): the function first writes "[LIVE] phase start <mark>" to UI.log; without that line after
+    PHASE_START_SECONDS, a TimeoutError says that the game did not start the code."""
+    line = f"[LIVE] phase start {start_mark}" if start_mark and is_async else None
     if is_async:
-        expression = f"(async () => {{\n{expression}\n}})()"
+        first = f"console.warn({json.dumps(line)});\n" if line else ""
+        expression = f"(async () => {{\n{first}{expression}\n}})()"
     # The game's inspector server drops a connection now and then when calls come quickly: retry.
     for attempt in range(6):
         try:
@@ -187,9 +214,24 @@ def evaluate(expression: str, timeout: float = 60, is_async: bool = False) -> di
                 raise
             time.sleep(1 + attempt)
     try:
+        offset = ui_log_size() if line else 0
         ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
                             "params": {"expression": expression, "returnByValue": True, "awaitPromise": True}}))
+        sent = time.time()
+        deadline, started = sent + timeout, line is None
         while True:
+            if not started and time.time() > sent + PHASE_START_SECONDS:
+                if not ui_log_has(line, offset):
+                    raise TimeoutError(f"the game did not start the code in {PHASE_START_SECONDS} s (no line '{line}' in "
+                                       "UI.log): the inspector did not take the message, or the game's UI is stuck. "
+                                       f"Stopped early; the timeout was {timeout:.0f} s")
+                started = True
+            if not ws.buf:  # wait in short steps, so that the start check above runs
+                left = deadline - time.time()
+                if left <= 0:
+                    raise TimeoutError("timed out")
+                if not select.select([ws.sock], [], [], min(5.0, left))[0]:
+                    continue
             msg = json.loads(ws.recv())
             if msg.get("id") == 1:
                 break
@@ -526,6 +568,11 @@ def choose_civ(civ: str | None, timeout: float = 300) -> dict:
                     " return { civ, valid }; })()", timeout=30)
 
 
+def phase_mark(file: Path, i: int) -> str:
+    """The text of a phase's start line in UI.log: unique for each run of the phase."""
+    return f"{file.name} phase {i + 1} {time.time():.3f}"
+
+
 def run_phases(file: Path, timeout: float) -> tuple[dict, list]:
     """A scenario file can have phases, separated by lines that start with '//// PHASE'. A phase that returns
     {transition: {civ}} has called caLive.transition(): the civ is chosen in the shell, the new age loads, and
@@ -545,7 +592,7 @@ def run_phases(file: Path, timeout: float) -> tuple[dict, list]:
                 if not ok:
                     return {"ok": False, "error": f"the saved game did not load after phase {i}"}, results
                 evaluate(f"globalThis.caPrev = {json.dumps([r.get('value') for r in results])}; true", timeout=10)
-                results.append(evaluate(code, timeout=timeout, is_async=True))
+                results.append(evaluate(code, timeout=timeout, is_async=True, start_mark=phase_mark(file, i)))
                 if not results[-1].get("ok"):
                     break
                 continue
@@ -561,7 +608,7 @@ def run_phases(file: Path, timeout: float) -> tuple[dict, list]:
                 return {"ok": False, "error": f"the new age did not load after phase {i}", "choose": chosen}, results
             prev = [r.get("value") for r in results]
             evaluate(f"globalThis.caPrev = {json.dumps(prev)}; true", timeout=10)
-        results.append(evaluate(code, timeout=timeout, is_async=True))
+        results.append(evaluate(code, timeout=timeout, is_async=True, start_mark=phase_mark(file, i)))
         if not results[-1].get("ok"):
             break
     final = results[-1]

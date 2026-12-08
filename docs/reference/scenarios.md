@@ -20,6 +20,11 @@ bytes timed out; 8184, 8193, 16376 and 16385 did not). `live.py` adds spaces aft
 Before this, a scenario phase of that size timed out every time with no check in the log (`dlc_units_transition.js`,
 runs 20261207-051346-w1 to 064929-w1).
 
+Each scenario phase now writes `[LIVE] phase start <file> phase <n> <time>` to `UI.log` as its first statement. When
+that line is not in `UI.log` 120 seconds after `live.py` sent the phase (`PHASE_START_SECONDS`), the game did not start
+the phase: the phase stops with "the game did not start the code", not after the scenario's timeout of 20 to 30 minutes.
+A slow phase that did start runs to its timeout as before.
+
 Facts that a scenario must respect (live tests of 2026-11-07, worker 1; game 1.5.1 facts of 2026-11-10, worker 4;
 modifier facts of 2026-11-11, worker 1):
 

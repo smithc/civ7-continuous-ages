@@ -3,9 +3,11 @@
   python regression.py --list [--workers N]      the items, their commands and typical minutes (one game each);
                                                  with --workers, the estimated time of the set (games that run
                                                  together are slower: see SLOWDOWN_6)
-  python regression.py run [--workers N] [--only K1,K2,...] [--skip K,...] [--prev v0.4.0] [--fresh-saves]
-                           [--stop-on-fail] [--dry-run]
-                                                 run the items on N workers at once (default 6); results in
+  python regression.py run [--workers N | --worker-ids 2,4,6] [--only K1,K2,...] [--skip K,...] [--prev v0.4.0]
+                           [--fresh-saves] [--stop-on-fail] [--dry-run]
+                                                 run the items on N workers at once (default 6: workers 1 to 6), or on
+                                                 the workers named by --worker-ids (games of other workers may run
+                                                 meanwhile: only the named workers must be free); results in
                                                  build/regression/<stamp>.txt, each item's output in build/regression/<stamp>/;
                                                  an item whose game hung (HANG FAIL) runs once more. The items run from
                                                  a copy of generator/ (build/regression/<stamp>/source/generator), so
@@ -14,7 +16,7 @@
                                                  release proof, which needs every result)
   python regression.py status [RESULTS]          the latest (or given) set: each item's result and report, the items
                                                  that run now with their worker's turn, the items not started
-  python regression.py rerun [RESULTS] [--workers N] [--stop-on-fail] [--dry-run]
+  python regression.py rerun [RESULTS] [--workers N | --worker-ids 2,4,6] [--stop-on-fail] [--dry-run]
                                                  a new set with only the items that did not pass in RESULTS
   python regression.py stop [--yes]              stop the running set: it starts no next item, and the iterate.py,
                                                  live.py, runner and game of each running item are closed (dry run
@@ -242,8 +244,11 @@ def order(jobs: list[Job]) -> list[Job]:
 
 
 class Runner:
-    def __init__(self, results: Path, workers: int, dry: bool, stop_on_fail: bool = False):
-        self.results, self.workers, self.dry, self.stop_on_fail = results, workers, dry, stop_on_fail
+    def __init__(self, results: Path, worker_ids: list[int], dry: bool, stop_on_fail: bool = False):
+        # The workers that this set uses (--worker-ids, or 1 to --workers): other workers can run other games meanwhile.
+        self.worker_ids = sorted(worker_ids)
+        self.workers, self.dry, self.stop_on_fail = len(self.worker_ids), dry, stop_on_fail
+        self.results = results
         self.logdir = results.with_suffix("")
         self.passed = self.failed = 0
         # The items run from a copy of generator/ made at the start (iterate.py, live.py, build_mod.py, checks,
@@ -271,6 +276,12 @@ class Runner:
             if r.worker:
                 gamepool.stop(r.worker)
 
+    def workers_text(self) -> str:
+        """The header's workers: '6' for workers 1 to 6 (the form before --worker-ids); else 'w2,w4,w6'."""
+        if self.worker_ids == list(range(1, self.workers + 1)):
+            return str(self.workers)
+        return ",".join(f"w{w}" for w in self.worker_ids)
+
     def write(self, line: str) -> None:
         print(line, flush=True)
         if not self.dry:
@@ -279,7 +290,7 @@ class Runner:
 
     def save_state(self, running: list[Job]) -> None:
         if not self.dry:
-            STATE.write_text(json.dumps({"pid": os.getpid(), "results": str(self.results), "workers": self.workers,
+            STATE.write_text(json.dumps({"pid": os.getpid(), "results": str(self.results), "workers": self.worker_ids,
                                          "jobs": {j.key: {"pid": j.proc.pid if j.proc else None, "worker": j.worker,
                                                           "started": j.started} for j in running}}), encoding="utf-8")
 
@@ -337,7 +348,7 @@ class Runner:
         self.env["CIV7_SOURCE_BRANCH"] = git("rev-parse", "--abbrev-ref", "HEAD", repo=HERE)
         serial = sum(j.minutes for j in jobs)
         self.copy_source(head, bool(dirty))
-        self.write(f"# Regression {self.results.stem}: git {head}{dirty}; items {','.join(keys)}; workers {self.workers}; "
+        self.write(f"# Regression {self.results.stem}: git {head}{dirty}; items {','.join(keys)}; workers {self.workers_text()}; "
                    f"started {now()} ({datetime.now(timezone.utc):%Y-%m-%d %H:%M} UTC); typical {serial} min one at a time, "
                    f"about {estimate(jobs, self.workers):.0f} min on {self.workers} workers; source: {self.source} "
                    "(copied at the start: edits in generator/ do not change this set)"
@@ -347,7 +358,7 @@ class Runner:
             self.failed += "COULD NOT RUN" in line
         t0 = time.time()
         pending, running, ended = order(jobs), [], {}
-        free = list(range(1, self.workers + 1))
+        free = list(self.worker_ids)
         try:
             while pending or running:
                 # Start what can start: a free worker; the job it waits for has ended; one live game at a time.
@@ -617,7 +628,9 @@ def main() -> int:
     ap.add_argument("cmd", nargs="?", choices=["run", "status", "rerun", "stop", "_play"])
     ap.add_argument("results", nargs="?", type=Path, help="status/rerun: a results file (default: the newest)")
     ap.add_argument("--list", action="store_true")
-    ap.add_argument("--workers", type=int, default=DEFAULT_WORKERS, help=f"games at once (default {DEFAULT_WORKERS})")
+    ap.add_argument("--workers", type=int, default=None, help=f"games at once on workers 1 to N (default {DEFAULT_WORKERS})")
+    ap.add_argument("--worker-ids", help="run/rerun: the workers to use, for example 2,4,6 (instead of --workers): games of "
+                                         "other workers may run meanwhile")
     ap.add_argument("--worker", type=int, help=argparse.SUPPRESS)  # _play
     ap.add_argument("--only", help="comma-separated item keys")
     ap.add_argument("--skip", help="comma-separated item keys to leave out")
@@ -628,6 +641,14 @@ def main() -> int:
                     help="run/rerun: stop the set when an item does not pass (a set during a fix; not the release proof)")
     ap.add_argument("--yes", action="store_true")
     a = ap.parse_args()
+    try:
+        worker_ids = sorted({int(w) for w in a.worker_ids.split(",")}) if a.worker_ids else None
+    except ValueError:
+        ap.error("--worker-ids: worker numbers separated by commas, for example 2,4,6")
+    if worker_ids and (min(worker_ids) < 1 or (a.workers is not None and a.workers != len(worker_ids))):
+        ap.error("--worker-ids: numbers 1 or more; give either --workers or --worker-ids")
+    worker_ids = worker_ids or list(range(1, (a.workers if a.workers is not None else DEFAULT_WORKERS) + 1))
+    a.workers = len(worker_ids)
     keys_all = [k for k, _, _, _ in ITEMS]
     if a.cmd == "_play":
         return play_previous(a.prev, a.worker)
@@ -680,12 +701,16 @@ def main() -> int:
         if gamepool.other_games():
             problems.append(f"a game runs that no worker started (process {gamepool.other_games()}): if the user plays, do "
                             "not start a test; close a serial test game first")
-        if gamepool.worker_games():
-            problems.append(f"worker games from an earlier set still run ({gamepool.worker_games()}): "
-                            "python gamepool.py stop <worker>")
+        busy = {w: pid for w, pid in gamepool.worker_games().items() if w in worker_ids}
+        if busy:
+            problems.append(f"games of the set's workers still run ({busy}): python gamepool.py stop <worker>, or name "
+                            "other workers with --worker-ids")
+        others = {w: pid for w, pid in gamepool.worker_games().items() if w not in worker_ids}
+        if others:
+            print(f"note: games of other workers run ({others}); the set does not use those workers")
         if not gamepool.steam_running():
             problems.append("the Steam client does not run (the game needs it)")
-        docs = gamepool.documents_state(1)
+        docs = gamepool.documents_state(worker_ids[0])
         if not docs["ok"] and (a.workers > 1 or os.environ.get("CIV7_ALLOW_SHARED_SAVES") != "1"):
             problems.append(f"{docs['reason']}. {gamepool.SETUP_HINT}")
         if problems:
@@ -695,7 +720,7 @@ def main() -> int:
     results = REG / f"{datetime.now():%Y%m%d-%H%M%S}.txt"
     prev = a.prev or (prev_tag() if "saves" in keys else None)
     jobs, notes = jobs_for(keys, prev, a.fresh_saves, a.dry_run)
-    return Runner(results, a.workers, a.dry_run, a.stop_on_fail).run(jobs, notes, keys)
+    return Runner(results, worker_ids, a.dry_run, a.stop_on_fail).run(jobs, notes, keys)
 
 
 if __name__ == "__main__":
