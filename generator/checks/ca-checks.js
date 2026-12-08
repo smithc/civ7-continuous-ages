@@ -318,11 +318,11 @@ function cultureState(player) {
 }
 function continuityState(player) {
   let techs = 0, civics = 0;
-  const civicNodes = [];
+  const civicNodes = [], techNodes = [];
   for (const node of GameInfo.ProgressionTreeNodes) {
     if (!nodeDone(player.id, node.$hash)) continue;
     const system = TREE_SYSTEM.get(node.ProgressionTree);
-    if (system === "SYSTEM_TECH") techs++;
+    if (system === "SYSTEM_TECH") { techs++; techNodes.push(node.ProgressionTreeNodeType.replace("NODE_TECH_", "")); }
     else if (system === "SYSTEM_CULTURE") { civics++; civicNodes.push(node.ProgressionTreeNodeType.replace("NODE_CIVIC_", "")); }
   }
   let cities = 0, towns = 0;
@@ -331,7 +331,7 @@ function continuityState(player) {
   }
   return {
     gold: Math.round(player.Treasury?.goldBalance ?? -1), cities, towns,
-    units: (player.Units?.getUnitIds() ?? []).length, techs, civics, civicNodes, ...cultureState(player), ...growthState(player),
+    units: (player.Units?.getUnitIds() ?? []).length, techs, civics, civicNodes, techNodes, ...cultureState(player), ...growthState(player),
   };
 }
 
@@ -682,9 +682,10 @@ function playerCheck(player, turn) {
     upgrade: upgradeCheck(player, turn),
       gov: (GameInfo.Governments.lookup(player.Culture?.getGovernmentType())?.GovernmentType ?? "").replace("GOVERNMENT_", ""),
   }));
-  const { civicNodes, ...state } = continuityState(player);
+  const { civicNodes, techNodes, ...state } = continuityState(player);
   log("STATE", JSON.stringify({ age: worldAge, turn, id, civAge, civicAge: civicAgeNow, ...state }));
   if (firstCheckAfterLoad) logChunks("CIVICS", { when: "start", age: worldAge, id }, "nodes", civicNodes);
+  if (firstCheckAfterLoad) logChunks("TECHS", { when: "start", age: worldAge, id }, "nodes", techNodes);
   if (firstCheckAfterLoad) logChunks("UNITS", { when: "start", age: worldAge, id }, "types", unitTypes(player));
   if (firstCheckAfterLoad) logChunks("POLICIES", { when: "start", age: worldAge, id }, "types", policyNames(player));
   // Engine state of each node in the civ's own unique trees (any age) and in the Test of Time

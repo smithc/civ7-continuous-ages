@@ -1648,6 +1648,9 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
     civ_nodes = {}
     for r in records("CIVICS"):
         civ_nodes.setdefault((r["when"], r["age"], r["id"]), []).extend(r["nodes"])
+    tech_nodes = {}  # TECHS records (since 0.9.0): the names of the completed techs at the age end and the first check
+    for r in records("TECHS"):
+        tech_nodes.setdefault((r["when"], r["age"], r["id"]), []).extend(r["nodes"])
     policies = {}
     for r in records("POLICIES"):
         policies.setdefault((r["when"], r["age"], r["id"]), []).extend(r["types"])
@@ -2137,7 +2140,10 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
             # Continuity (design rule: no reset). Completed techs and civics must not be lost.
             if a["techs"] < b["techs"]:
                 failed = True
-                lines.append(f"  - CONTINUITY FAIL: player {pid} techs {b['techs']} -> {a['techs']}")
+                techs_b, techs_a = tech_nodes.get(("end", t["from"], pid)), tech_nodes.get(("start", nxt, pid))
+                names = (f": lost {', '.join(sorted(set(techs_b) - set(techs_a))) or 'no named tech'}"
+                         if techs_b is not None and techs_a is not None else " (no names recorded)")
+                lines.append(f"  - CONTINUITY FAIL: player {pid} techs {b['techs']} -> {a['techs']}{names}")
             # Civics: a node counts as lost only if its tree is still available. The engine gives each
             # player the trees of its current civ and age (as in the base game); a tree the player no
             # longer has shows its nodes as not unlocked, and the traditions it gave stay.

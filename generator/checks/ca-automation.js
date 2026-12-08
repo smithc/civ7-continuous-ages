@@ -244,11 +244,11 @@ class AutomationTestCAPlayAges extends AutomationBasePlayGame {
   }
   logAgeEnd(age, player) {
     let techs = 0, civics = 0;
-    const civicNodes = [];
+    const civicNodes = [], techNodes = [];
     for (const node of GameInfo.ProgressionTreeNodes) {
       if (!nodeDone(player.id, node.$hash)) continue; // depth 1 counts
       const system = GameInfo.ProgressionTrees.lookup(node.ProgressionTree)?.SystemType;
-      if (system === "SYSTEM_TECH") techs++;
+      if (system === "SYSTEM_TECH") { techs++; techNodes.push(node.ProgressionTreeNodeType.replace("NODE_TECH_", "")); }
       else if (system === "SYSTEM_CULTURE") { civics++; civicNodes.push(node.ProgressionTreeNodeType.replace("NODE_CIVIC_", "")); }
     }
     let cities = 0, towns = 0;
@@ -263,6 +263,9 @@ class AutomationTestCAPlayAges extends AutomationBasePlayGame {
       influence: Math.round(player.DiplomacyTreasury?.diplomacyBalance ?? -1), cities, towns,
       units: (player.Units?.getUnitIds() ?? []).length, techs, civics, ...cultureState(player), ...growthState(player) })}`);
     logChunks("CIVICS", { when: "end", age, id: player.id }, "nodes", civicNodes);
+    // The names of the completed techs: a tech count that falls at the load then names its techs (7 Dec 2026: "techs
+    // 22 -> 21" had no name, and an investigation found Iron Working, Gauls DLC depth 2 in the Antiquity world only).
+    logChunks("TECHS", { when: "end", age, id: player.id }, "nodes", techNodes);
     logChunks("UNITS", { when: "end", age, id: player.id }, "types", unitTypes(player));
     logChunks("POLICIES", { when: "end", age, id: player.id }, "types", policyNames(player));
     logConstructibles("CONS", player, { when: "end", age });
