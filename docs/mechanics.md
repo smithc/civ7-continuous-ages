@@ -156,6 +156,8 @@ Each tree's Breakthrough opens that age's content, even if the world is already 
   building's age to the earlier of its own age and the world age. So a leading civ can build
   later-age buildings, and in a later world all earlier buildings can still be built.
 - Old buildings stay after a transition, and a civ can build over them by choice, as in the base game.
+- A building of the current world age cannot be built over, also by a civ ahead of the world
+  ([U-OVERBUILD](reference/engine-limits.md#u-overbuild)).
 
 ## Unit upgrades across ages
 

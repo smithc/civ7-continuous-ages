@@ -177,6 +177,14 @@ When a civ takes a new civ, a unit of one of the 9 pairs is not converted: the g
 shadow then makes the base unit (a Sokeman comes back as a Settler, a Mandarin as a Merchant), as the
 base game does for a removed unit.
 
+**Trait locks of an earlier world (rule 2q).** The base game keeps the Fleet Commander out of the Antiquity world
+with a trait that only Yi Sun-sin has (`age-antiquity/data/units.xml`, `TRAIT_UNLOCK_FLEET_COMMANDER`); the
+Exploration data unlocks it with Astronomy. The joined tree loads the Astronomy unlock in the Antiquity world, but up
+to version 0.9.0 the trait lock stayed, so no civ could train a Fleet Commander there (a player report of 2026-12-15;
+20261215-101623-w1). Rule 2q clears such a trait in the world whose data sets it, when a later age's data has the
+same unit without it. The generator finds the units in the game data; with all DLC it finds only the Fleet Commander
+in the Antiquity world. Yi Sun-sin keeps his own unlock at Discipline, which names his trait in its row.
+
 **DLC content of other ages (rule 2o, version 0.9.0).** The content of the other ages comes from the DLC too, not
 only from the base game. Each DLC group of another age is copied into its own action group of the world, which loads
 only when the DLC is in use (`ModInUse`), together with each DLC that the group's own condition names. So a game sees

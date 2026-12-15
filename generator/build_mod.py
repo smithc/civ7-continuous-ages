@@ -823,6 +823,12 @@ class WorldBuild:
             lines += [f"DELETE FROM UnitReplaces WHERE CivUniqueUnitType = '{uu}' AND ReplacesUnitType = '{base}';",
                       f"INSERT OR IGNORE INTO TraitModifiers (TraitType, ModifierId) SELECT '{trait}', 'CA_REPLACE_{uu}' "
                       f"WHERE EXISTS (SELECT 1 FROM Units WHERE UnitType = '{uu}') AND EXISTS (SELECT 1 FROM Traits WHERE TraitType = '{trait}');"]
+        # world_trait_locks: the base game keeps such a unit out of an earlier world with a trait that no civ has.
+        locks = [] if "traitlock" in disabled_rules(args) else self.trait_locks
+        if locks:
+            lines += ["", "-- 2q. A unit that the base game locks with a trait only in an earlier world (the Fleet Commander in",
+                      "--     the Antiquity world) has no trait lock: its later age's unlock in the joined tree opens it."]
+            lines += [f"UPDATE Units SET TraitType = NULL WHERE UnitType = '{u}' AND TraitType = '{t}';" for u, t in locks]
         # (Removed: rule 2h, which locked each later-age civ behind its age's Breakthrough so that a civ
         # behind its gate would keep its civ. The AI then took a locked civ or a civ of another age
         # (Persia -> Nepal, a Modern civ, in the Exploration world; iterations 20261025-040432, 043636).)
@@ -1720,6 +1726,22 @@ def civ_age_content(sims: dict) -> dict:
     return out
 
 
+def world_trait_locks(sims: dict) -> dict[str, list[tuple[str, str]]]:
+    """Rule 2q: {world: [(unit, trait)]} for each unit that the base game locks with a trait in that world's data
+    while the data of a later age has the same unit with no trait. The base game uses such a trait to keep a unit
+    out of an earlier world (age-antiquity/data/units.xml: UNIT_FLEET_COMMANDER has TRAIT_UNLOCK_FLEET_COMMANDER,
+    which only Yi Sun-sin has). With the joined tree the later age's unlock is in the earlier world too, but the
+    trait still blocked the unit: no civ trained a Fleet Commander in the Antiquity world after its Exploration
+    Breakthrough and Astronomy (player report of 2026-12-15; scenarios/fleet_commander.js, 20261215-101623-w1).
+    sims: the base game with DLC (no mod) per age."""
+    traits = {age: dict(sims[age].db.execute("SELECT UnitType, TraitType FROM Units")) for age in AGES}
+    out = {}
+    for age in AGES:
+        out[age] = sorted((u, t) for u, t in traits[age].items() if t and any(
+            later(nxt, age) and u in traits[nxt] and traits[nxt][u] is None for nxt in AGES))
+    return out
+
+
 def replace_gaps(sims: dict, civ_content: dict) -> list[tuple[str, str, str, str]]:
     """(unique unit, base unit, trait, age) for each UnitReplaces row that rule 2d turns into a gap: the
     unique unit waits for its age's Breakthrough tech, but the base unit it replaces is in the data of an
@@ -2401,6 +2423,9 @@ RULE_PROOFS = {
           "Treasure resource) gets one; it found both defects injected into a finished build (2026-12-07) and reports the "
           "11 copies per Antiquity and Modern world on the negative control; an unknown treasure effect stops the build. "
           "No game step can read it (the active modifier list never showed the effect, also in the Exploration world)",
+    "2q": "fleet_commander.js (in the Antiquity world a coastal civ trains a Fleet Commander after its Exploration "
+          "Breakthrough and Astronomy, not before; the Exploration world as the reference); negative control "
+          "--disable-rule traitlock (the unit stays locked: CAExpect=blocked passes there)",
     "3": "GOV-AGE (a government of another age: FAIL)",
     "4": "test setting",
     "5": "meet_distant.js (meeting flag); deep_ocean_turn.js and ocean_damage.js (ocean travel); BUILD and GATE (reports)",
@@ -2470,6 +2495,7 @@ DISABLE_RULES = {"2i": "unique units block their base units again", "6b": "no de
                  "shadowplot": "where no unit inventory decides, the unit step counts two shadows per unit of a unique type or its base type (up to 0.8.0)",
                  "inventory": "the unit step does not use the unit inventory of the age end (only the shadow plan)",
                  "cmdpromo": "a unique commander that the unit inventory makes again has no level, XP or promotions",
+                 "traitlock": "units keep the trait lock of an earlier world: no Fleet Commander in the Antiquity world (up to 0.9.0)",
                  "meet": "no meeting flag at the Exploration Breakthrough", "civic-gate": "the 0.2.1 civic dead end",
                  "oldres": "kept resources of an earlier age have no effects and the first age's text (up to 0.4.0)",
                  "worldproj": "final projects can be built in every world age (up to 0.4.0)",
@@ -3081,6 +3107,9 @@ def main() -> None:
     civ_content = civ_age_content({a: dlc_sims[a] for a in GATES})
     gaps = replace_gaps(dlc_sims, civ_content)
     print(f"unique units that no longer block their base unit before the gate (rule 2i): {[f'{u}>{b}' for u, b, _, _ in gaps]}")
+    trait_locks = world_trait_locks(dlc_sims)
+    print("units without the trait lock of an earlier world (rule 2q): " + "; ".join(
+        f"{NAME[w]} {[u[5:] for u, _ in v]}" for w, v in trait_locks.items() if v))
     pol_unlocks = policy_unlocks(dlc_sims)
     abil_defs, abil_sql, abil_skipped = civ_ability_modifiers(game, dlc_sims)
     print(f"civ abilities gated: {len(abil_defs)} modifiers, {len(abil_sql)} trait rows; left out: {abil_skipped}")
@@ -3112,6 +3141,7 @@ def main() -> None:
         b.starters = starters
         b.civ_content = civ_content
         b.replace_gaps = gaps
+        b.trait_locks = trait_locks[b.world]
         b.policy_unlocks = pol_unlocks
         b.civ_abilities = (abil_defs, abil_sql)
         b.cross_upgrades = upgrades

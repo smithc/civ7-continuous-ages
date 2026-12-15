@@ -150,6 +150,8 @@ REPORT.md has a `- Build:` line with the build that the last install recorded, o
 changed after it. Reason: on 2026-11-07 a failed install went unseen, and a negative control ran on the fix build.
 
 - [rule_2i.js](#rule_2ijs)
+- [fleet_commander.js](#fleet_commanderjs)
+- [overbuild.js](#overbuildjs)
 - [meet_distant.js](#meet_distantjs)
 - [ocean_damage.js](#ocean_damagejs)
 - [ocean_cross_world.js](#ocean_cross_worldjs)
@@ -192,6 +194,22 @@ changed after it. Reason: on 2026-11-07 a failed install went unseen, and a nega
 **Setup.** Ming; Mughal
 
 Rule 2i: before its Breakthrough a civ trains the base unit that its unique unit replaces; after it, only the unique unit. A base unit of another civ's pair stays enabled.
+
+## fleet_commander.js
+
+[fleet_commander.js](../../generator/scenarios/fleet_commander.js)
+
+**Setup.** Tonga (a coastal capital); Antiquity and Exploration worlds
+
+Rule 2q (a player report of 2026-12-15). Behind the gate the Fleet Commander cannot be trained, and the civ's own Antiquity warship can (control: the capital is on the coast; Tonga's Kalia replaces the Galley). Then the Exploration Breakthrough and Astronomy are granted, and the Fleet Commander can be trained. Antiquity world: 20261215-121305-w1 (the unit has no trait); Exploration world, the reference: 121347-w1. On 0.9.0 the last step failed: the unit was not even listed (20261215-101623-w1). `CAExpect=blocked` expects the refusal (the negative control).
+
+## overbuild.js
+
+[overbuild.js](../../generator/scenarios/overbuild.js)
+
+**Setup.** Egypt; Antiquity and Exploration worlds
+
+Known limit U-OVERBUILD. The scenario buys a Library and an Academy on one tile (or places them with a debug call when the purchase is refused), grants the Exploration Breakthrough and Astronomy, and reads the engine's placement data for the Observatory on that tile. Antiquity world (`CAExpect=none`): the Observatory can be built on other tiles, but that tile is not offered, the purchase there is refused, and no building is named to replace (20261215-121421-w1; first on 0.9.0: 100959-w1). Exploration world: the engine names the Library or Academy, and the Observatory bought there replaces it (121459-w1). The control build (base-game rules) gives the same result in the Exploration world (20261215-101811-w1: all scenario checks ok; the run says FAIL only for the mod's gate checks, which fail on that build).
 
 ## meet_distant.js
 
@@ -554,6 +572,10 @@ The 0.8.0 shadow count, with the inventory off: the packed Medjay is lost, 3 lan
 ### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule dlccopy`, then the rule 2o scenarios
 
 No DLC content of other ages is copied (as 0.8.0). These controls ran on the branch of the DLC copies, before the unit inventory was merged. On the merged build the inventory can make the units that the copies would keep, so the count test of `dlc_units_transition.js` may pass there: build that control with `--disable-rule dlccopy --disable-rule shadowplot --disable-rule inventory`. `dlc_wonder_world.js` failed for the right reason: no Battersea row in the Exploration world, and the Mausoleum needed an unlock; phase 2 passed as before (20261206-230040-w1). `dlc_units_transition.js` (Bulgaria) failed: the Boyar types were not in the Modern data, and 6 land military units came back for 3 (20261206-233812-w1; also 230449-w1). `dlc_node_depth.js` with `CAExpect=lost` passed as its control form must: Iron Working's max depth was 1 in the Exploration world, and the mastered node was reset to depth 0 (20261206-233658-w1). A whole Time-Tested game on main with the Gauls DLC in use lost one tech for 4 civs at the Exploration load (`CONTINUITY FAIL`, 20261206-223345-w3); the same suite with the copies passed (225302-w3).
+
+### `build_mod.py --disable-rule traitlock`, then `fleet_commander.js` (`CAExpect=blocked`)
+
+The Fleet Commander keeps its Antiquity trait lock, as in 0.9.0: after the Exploration Breakthrough and Astronomy it is still refused (20261215-121718-w1, passed as `CAExpect=blocked`). The default form failed on the 0.9.0 build for the same reason (20261215-101623-w1).
 
 ### `build_mod.py --disable-rule 6d`, then `distant_land.js` (`CAExpect=blocked`) and `distant_transition.js`
 
