@@ -129,6 +129,11 @@ Found in live tests on game 1.5.0 (build 44):
   civ selection screen, and Egypt became Hawaii; with the mod, exactly the same. Also the same without the
   launch option `-bypassStartButton`. So the skipped screen comes from the scripted setup, not from the mod.
   A game started from the game's own menus was not tested this way.
+- **The control build loads the mod's interface scripts** (`ui/ca-civ-age.js` among them) but none of its data.
+  From 0.9.0 to 2026-12-15 that script wrote the unit inventory's stamp tag at the age end also without its data row,
+  and the control build crashed there (an access violation in the engine; 20261215-123843-w1, 124339-w1, and
+  125151-w1 with 30-point ages). It now writes nothing without the rows (record `INVREC`, why "no tag rows in the
+  database"), and the control build passes the transition (125623-w1).
 
 FireTuner (port 4318) reaches the same UI context, but it needs `EnableTuner 1` before the game starts,
 which blocks achievements and marks saves. The tests do not need it.
@@ -152,6 +157,7 @@ changed after it. Reason: on 2026-11-07 a failed install went unseen, and a nega
 - [rule_2i.js](#rule_2ijs)
 - [fleet_commander.js](#fleet_commanderjs)
 - [overbuild.js](#overbuildjs)
+- [overbuild_transition.js](#overbuild_transitionjs)
 - [meet_distant.js](#meet_distantjs)
 - [ocean_damage.js](#ocean_damagejs)
 - [ocean_cross_world.js](#ocean_cross_worldjs)
@@ -210,6 +216,14 @@ Rule 2q (a player report of 2026-12-15). Behind the gate the Fleet Commander can
 **Setup.** Egypt; Antiquity and Exploration worlds
 
 Known limit U-OVERBUILD. The scenario buys a Library and an Academy on one tile (or places them with a debug call when the purchase is refused), grants the Exploration Breakthrough and Astronomy, and reads the engine's placement data for the Observatory on that tile. Antiquity world (`CAExpect=none`): the Observatory can be built on other tiles, but that tile is not offered, the purchase there is refused, and no building is named to replace (20261215-121421-w1; first on 0.9.0: 100959-w1). Exploration world: the engine names the Library or Academy, and the Observatory bought there replaces it (121459-w1). The control build (base-game rules) gives the same result in the Exploration world (20261215-101811-w1: all scenario checks ok; the run says FAIL only for the mod's gate checks, which fail on that build).
+
+## overbuild_transition.js
+
+[overbuild_transition.js](../../generator/scenarios/overbuild_transition.js)
+
+**Setup.** Egypt; build `--age-points 8 --fast-test 0.01`; one world transition
+
+Known limit U-OVERBUILD across a transition: the limit lasts only until the next world. Phase 1, Antiquity world: a Library and an Academy on tile A (no overbuild offered there, as in `overbuild.js`), the Exploration Breakthrough and Astronomy, the Observatory on an empty tile B; the science of both tiles is recorded; slot 0 ends its turns to the age end. Phase 2, Exploration world: tile A's science drops (9 to 7: the Library and Academy lose their adjacency; the control step that shows the measurement sees an old building); the University's placement on tile A names the Library, and the University bought there replaces it; tile B's science stays at 6, and no building's placement there names the Observatory (the engine keeps no "age built" per building: an Exploration building built in the Antiquity world stays current). Passed in 20261215-123459-w1 and 130122-w1 (13 checks). `CAExpect=control` with the control build (`--control --age-points 8`): tile A gives the same result (9 to 7, the University replaces the Library), and the Observatory cannot be built in the Antiquity world: 20261215-125623-w1 (8 scenario checks ok; the run says FAIL only for the mod's gate checks). The control build crashed at the age end before the inventory guard (see How live tests work).
 
 ## meet_distant.js
 

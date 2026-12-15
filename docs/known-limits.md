@@ -34,7 +34,7 @@ In a test with Catch-up Research, a converted Knight came back outside its army,
 | [U-CAP-AGAIN](reference/engine-limits.md#u-cap-again) | Each civ gains settlement cap again at each world transition. |
 | [U-ARMY-GARRISON](reference/engine-limits.md#u-army-garrison) | An army can come back with a city's garrison of the same class and cost in place of its own unit. That unit then stands in the city. |
 | [U-DISTANT-WORLD](reference/engine-limits.md#u-distant-world) | The engine blocks the Distant Lands with one setting for the whole Antiquity world. The mod turns it off; the ocean gate keeps the effect per civ. Tonga's Tehina can go ashore early. |
-| [U-OVERBUILD](reference/engine-limits.md#u-overbuild) | A civ ahead of the world cannot build over a building of the current world age: for example, no Observatory over a Library or Academy in the Antiquity world. It can build the new building on another tile. In a later world it can build over earlier buildings, as in the base game. |
+| [U-OVERBUILD](reference/engine-limits.md#u-overbuild) | A civ ahead of the world cannot build over a building of the current world age: for example, no Observatory over a Library or Academy in the Antiquity world. It can build the new building on another tile. After the next world transition it can build over them, as in the base game. |
 
 ## Updating a game in progress
 

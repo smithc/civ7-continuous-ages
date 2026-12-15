@@ -84,6 +84,13 @@ function caInventoryRecord(source) {
       rows: new Set(Array.from(GameInfo.NarrativeTags).map((r) => r.NarrativeTagType).filter((t) => t.startsWith(CA_INV_PREFIX))),
       retained: new Set(Array.from(GameInfo.Unit_TransitionRetains).map((r) => r.UnitType)),
       cmdRows: Array.from(GameInfo.NarrativeTags).some((r) => r.NarrativeTagType === caCmdTag(0, "A")) };
+    // Without the tag rows (the base-game control build loads this script but not the mod's data) nothing is written:
+    // a change to a narrative tag that the database does not have crashed the game at the age end (20261215-123843-w1,
+    // 124339-w1 and 125151-w1: an access violation in the engine, no record after GameAgeEnded).
+    if (ctx.rows.size === 0 || !Array.from(GameInfo.NarrativeTags).some((r) => r.NarrativeTagType === CA_INV_STAMP)) {
+      console.warn(`[CA-CHECK][INVREC] ${JSON.stringify({ source, world, written: false, why: "no tag rows in the database" })}`);
+      return;
+    }
   } catch (e) {
     console.warn(`[CA-CHECK][ERROR] unit inventory: ${e}`);
     return;
