@@ -45,44 +45,12 @@ OLD_MOD_IDS = ["continuous-ages-test1"]
 MOD_NAME = "Continuous Ages"
 # Plain text in the modinfo, not text keys: the Steam Workshop uploader shows the modinfo's Name and
 # Description as written (the game's Mods screen accepts both). No Steam markup: the Mods screen
-# shows the same text.
-MOD_DESCRIPTION = """One continuous game. Each civilization moves through the ages at its own pace, and nothing resets at an age transition. A strong civilization can keep its lead and snowball.
-
-HOW IT WORKS
-- Your own age: one joined tech tree with two Breakthrough techs. Research the Exploration Breakthrough and the Modern Breakthrough to enter the next age, when you are ready. A small banner shows "Your age / World age" (move or hide it in Options, Interface).
-- Civics have their own Breakthroughs: the joined civic tree has an Exploration and a Modern Breakthrough too. Research them with culture to open the next age's civics, also before your tech Breakthrough. Culture always has a use.
-- The world still moves on: the world age changes at the normal time. Crises, legacy paths, treasure fleets and victories start with the world age, as in the base game. Religion too: missionaries are trained only in the Exploration world, with no Breakthrough needed. One exception: a civilization that can cross the ocean can reach the Distant Lands (land, settle, meet their civilizations) before the world does.
-- No reset: cities stay cities, armies keep all their units, gold is not capped, old resources stay, and your techs, civics, policies and buildings stay.
-- Content waits for your age: later-age techs, units, buildings, unique items and civ abilities need that age's Breakthrough tech. Later-age civics need the civic Breakthrough. This stays true after the world moves on.
-- Units upgrade across ages, for example Phalanx to Swordsman and Pikeman to Line Infantry.
-
-CATCH-UP RESEARCH (OPTIONAL)
-Set it in the game setup: Advanced Options, Game Options, Catch-up Research (below Age Transition Impact). Choose before the game starts; you cannot change it later.
-- Off (default): no catch-up, full snowballing.
-- +50%: after each world age transition, the techs and civics of earlier ages, and the Breakthrough into the new world age, cost two thirds.
-- +100%: they cost half.
-Only a civ that still needs those techs and civics gains from it, so it helps civs that are behind the world to catch up. AI civs get it too.
-
-RECOMMENDED SETTINGS
-- Age Transition Impact: Continuity.
-- Start age: Antiquity.
-- AI civ selection at age transition: Mirroring (default), or Current Civilization Persistence.
-
-NEW IN 0.10.0
-- Fixed: a civilization in the Exploration age can train Fleet Commanders (after Astronomy) while the world is still in the Antiquity age. Up to 0.9.0 the game's Antiquity data locked the unit.
-- Games saved with 0.9.0: the fix applies when the game loads.
-- Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.9.0).
-
-STATUS
-Playable, in testing. Full AI games play through all three ages at all four game speeds in automated tests. Human play through has had less testing. Please report problems.
-
-COMPATIBILITY
-- Version {mod_version}, built for Civilization VII {game_version}, with the base game and DLC civilizations.
-- Affects saved games: enable it before you start a new game. You can update the mod during a game from version 0.2.1.
-- Replaces the game's age transition script. Other mods that change that script will conflict.
-- Single player. Multiplayer is not tested; there the units are not recorded at the age end, so some units that the game removes do not come back.
-
-Documentation, source and known limits: https://github.com/smithc/civ7-continuous-ages"""
+# shows the same text. Keep it short: the Mods screen shows it as one line, without line breaks.
+# The full player text and the release notes are in workshop/description.bbcode.
+MOD_DESCRIPTION = ("One continuous game: each civilization moves through the ages at its own pace, and nothing "
+                   "resets at an age transition. Version {mod_version}, for Civilization VII {game_version}. "
+                   "Enable it before you start a new game. "
+                   "Details and known limits: https://github.com/smithc/civ7-continuous-ages")
 # CIV7_REPO_ROOT: a regression set builds from a copy of generator/ (regression.py); the output stays in the repo.
 REPO = Path(os.environ["CIV7_REPO_ROOT"]).resolve() if os.environ.get("CIV7_REPO_ROOT") else Path(__file__).resolve().parent.parent
 OUT = REPO / "build" / MOD_ID

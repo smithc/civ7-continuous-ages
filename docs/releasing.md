@@ -81,7 +81,7 @@ reads `ModInUse` in a mod's modinfo as in a DLC's is likely, not tested.
      Without the tag, `gh release create` makes the tag at the HEAD of `main`. That is wrong when a commit
      (for example a later hand-test record) comes after the build commit.
    - Write the notes into a file: the game version from `build-info.json`, the "New in <mod version>" list
-     (the same list as the modinfo description and `workshop/description.bbcode`), what was tested, and the
+     (the same list as `workshop/description.bbcode`), what was tested, and the
      open problems. After a game update, tell players to turn the mod on again in the Add-ons screen before
      they load a game: the update turns off every mod once ([Known limits](saved-games.md#from-050-to-051)).
      Links must be absolute, `https://github.com/smithc/civ7-continuous-ages/blob/v<mod version>/docs/...`:
@@ -110,7 +110,7 @@ Players subscribe to the [existing Workshop item](https://steamcommunity.com/sha
 
 1. Prepare the release folder from the verified tagged zip. A checks build can overwrite the local output, so compare what you are uploading with the release zip.
 2. Use the Civilization VII development tools' Workshop uploader to update the existing item with its title, `continuous-ages` folder and `workshop/preview.jpg`. The preview is a square JPEG, 1254 × 1254, 708 KB, below Steam's 1 MB limit. Keep it outside the mod folder and zip.
-3. The uploader initially reads the plain-text name and description from the modinfo. After the upload, apply [the formatted Workshop description](../workshop/description.bbcode), including its version and the same changes as the release notes. Check the game version, recommended settings, known limits and repository link.
+3. The uploader initially reads the plain-text name and the short description from the modinfo (the Mods screen shows that description as one line). After the upload, apply [the formatted Workshop description](../workshop/description.bbcode), including its version and the same changes as the release notes. Check the game version, recommended settings, known limits and repository link.
 4. Test the subscribed copy with the local mod moved aside, or from a second account. Check that the game loads it. The [early planning note](releases/0.2.0.md#early-workshop-planning-note) preserves the original first-upload instructions.
 
 ## Save compatibility
