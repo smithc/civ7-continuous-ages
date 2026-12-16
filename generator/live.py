@@ -248,6 +248,25 @@ def evaluate(expression: str, timeout: float = 60, is_async: bool = False, start
 
 
 # -- the game process ----------------------------------------------------------------------------------
+def hold_priority(interval: float = 2.0) -> None:
+    """Worker mode: while this command runs, holds the worker's game at Normal priority (gamepool.WORKER_PRIORITY), as
+    run_autoplay.ps1 holds an autoplay game. The game sets BelowNormal when its window loses the focus: in regression
+    20261216-135323, with the user at the PC, the live game was BelowNormal 10 s after its start (sampled 14:51), next
+    to 5 autoplay games held at Normal at 100% CPU, and its scenarios took 2 to 5 times as long as on 2026-12-07
+    (loads up to 149 s instead of about 12 s)."""
+    import threading
+
+    def loop() -> None:
+        while True:
+            try:
+                for pid in gamepool.game_pids(WORKER):
+                    gamepool.keep_priority(pid)
+            except Exception:
+                pass
+            time.sleep(interval)
+    threading.Thread(target=loop, name="hold-priority", daemon=True).start()
+
+
 def game_pids() -> list[int]:
     """The game processes that count: in a worker, only the worker's own game; else every game."""
     if WORKER:
@@ -784,6 +803,8 @@ def main() -> int:
     if DLC_OFF and not WORKER:
         print("--dlc-off works only in a worker (--worker N): the real user's DLC settings never change.")
         return 2
+    if WORKER:
+        hold_priority()
     if a.cmd == "all":
         return run_all(a.list, a.only)
     if a.cmd == "start":

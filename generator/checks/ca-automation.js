@@ -4,6 +4,7 @@
 import { AutomationBasePlayGame } from '../../base-standard/ui/automation/automation-base-play-game.js';
 import { Shared_OnAutomationEvent, PassTest, FailTest, LogCurrentPlayers } from '../../base-standard/ui/automation/automation-test-support.js';
 import './ca-live.js';
+import { InterfaceMode } from '../../core/ui/interface-modes/interface-modes.js';
 
 // Hang watchdog (test builds only). The base game can stop in its turn-start autosave (docs/known-limits.md): the
 // save never reaches "Game State to storage", the turn never ends, the UI still runs. When a save has been open for
@@ -323,9 +324,21 @@ class AutomationTestCALive extends AutomationTestCAPlayAges {
     Automation.log("CALive: game started; slot 0 is left to the script");
     this.markReady("started");
   }
+  // Ready only after the game UI's startup: gameStarted comes before it, and a node grant sent before it is refused
+  // (20261216-140620-w1: an Exploration-world start under the load of a 6-worker set; the scenario does not wait
+  // for turns there, because the capital already exists). The interface mode stays UNSET until that startup.
   markReady(how) {
-    globalThis.caLive.ready = true;
-    scenarioLog({ ready: true, how, turn: Game.turn, age: GameInfo.Ages.lookup(Game.age)?.AgeType, localPlayer: GameContext.localPlayerID });
+    const t0 = Date.now();
+    const done = () => {
+      globalThis.caLive.ready = true;
+      scenarioLog({ ready: true, how, turn: Game.turn, age: GameInfo.Ages.lookup(Game.age)?.AgeType,
+                    localPlayer: GameContext.localPlayerID, uiWaitMs: Date.now() - t0, mode: InterfaceMode.getCurrent() });
+    };
+    const poll = () => {
+      if (InterfaceMode.getCurrent() !== "INTERFACEMODE_UNSET" || Date.now() - t0 > 60000) done();
+      else setTimeout(poll, 250);
+    };
+    poll();
   }
   // The base test passes (ends) when it is restarted in the shell after the game started, and starts autoplay
   // when it resumes a game. A live game goes to the shell at a world transition (the civ selection screen), and
