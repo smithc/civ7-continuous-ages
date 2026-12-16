@@ -498,7 +498,15 @@ Rule 2n in a game **updated from 0.5.1** during a world age (suite `ContinuousAg
 
 **Setup.** `CA_UPD090_AQ`: `make_save_090.js` with `--disable-rule traitlock` (the rules of 0.9.0; 20261215-172344-w1), copied to the test saves
 
-Rule 2q in a game **updated from 0.9.0** (suite `ContinuousAgesLiveLoad.json`, save `CA_UPD090_AQ`, the default checks build). In the save, Tonga got its Exploration Breakthrough and Astronomy in the Antiquity world before the update, and the Fleet Commander was locked. Nothing is granted after the load. Controls: the save loaded, with the Breakthrough and Astronomy. Tests: the Fleet Commander has no trait, it can be trained, and its build order enters the capital's queue (control: the Kalia, the same way). Passed: 20261215-174443-w1. The same save on `--disable-rule traitlock` failed (20261215-172428-w1: the trait stayed, and the unit was not listed). A build with `--disable-rule traitlock --checks` has the same data files as the published 0.9.0 zip, byte for byte; only the modinfo and `ui/ca-civ-age.js` differ. A purchase does not work as the test: in this save the game refuses to buy any ship in the capital, also the Kalia, with "No suitable location to spawn this Unit." (20261215-172707-w1, 174052-w1).
+Rule 2q in a game **updated from 0.9.0** (suite `ContinuousAgesLiveLoad.json`, save `CA_UPD090_AQ`, the default checks build). In the save, Tonga got its Exploration Breakthrough and Astronomy in the Antiquity world before the update, and the Fleet Commander was locked. Nothing is granted after the load. Controls: the save loaded, with the Breakthrough and Astronomy. Tests: the Fleet Commander has no trait, it can be trained, and its build order enters the capital's queue (control: the Kalia, the same way). Passed: 20261215-174443-w1. The same save on `--disable-rule traitlock` failed (20261215-172428-w1: the trait stayed, and the unit was not listed). A build with `--disable-rule traitlock --checks` has the same data files as the published 0.9.0 zip, byte for byte; only the modinfo and `ui/ca-civ-age.js` differ. A purchase does not work as the test: in this save the game refuses to buy any ship in the capital, also the Kalia, with "No suitable location to spawn this Unit." (20261215-172707-w1, 174052-w1). The base game does the same (see [ship_purchase.js](#ship_purchasejs)).
+
+## ship_purchase.js
+
+[ship_purchase.js](../../generator/scenarios/ship_purchase.js)
+
+**Setup.** Tonga; the checks build, and `--control`
+
+Not in the list. Slot 0 gets Sailing and buys its Kalia with gold, on turn 3 and turn 6. The capital can train the Kalia, but the purchase is refused with "No suitable location to spawn this Unit.", with both coast plots next to the city free and slot 0's. The same on the mod (20261215-175845-w1) and on the base game (`--control`, 180056-w1): the refusal is the base game's, not the mod's. AI civs bought ships in the 0.9.0 test games (for example 31 Galleys and 97 Fleet Commanders in the runs of 2026-12-06 and 07). `CAExpect=refused` expects the refusal.
 
 ## make_save_090.js
 
