@@ -7,7 +7,7 @@ Each section says what a load test showed and what is inferred but not tested.
 
 | Upgrade | What to expect |
 | --- | --- |
-| [From 0.9.0 to 0.10.0](#from-090-to-0100) | The Fleet Commander fix applies at the load. Not tested with a 0.9.0 save yet. |
+| [From 0.9.0 to 0.10.0](#from-090-to-0100) | The Fleet Commander fix applies at the load, also for a civ that already has Astronomy (tested with a save made with the rules of 0.9.0). |
 | [From 0.8.0 to 0.9.0](#from-080-to-090) | The unit inventory starts at the next age end; the DLC copies apply at the load. Not tested with a 0.8.0 save yet. |
 | [From 0.7.0 to 0.8.0](#from-070-to-080) | 0.8.0 applies the Distant Lands change when a 0.7.0 save loads. |
 | [From 0.6.0 to 0.7.0](#from-060-to-070) | Repacking begins at the next world transition. A civ that already unlocked ocean travel may still have to wait for Exploration. |
@@ -19,9 +19,10 @@ Each section says what a load test showed and what is inferred but not tested.
 
 ## From 0.9.0 to 0.10.0
 
-Not tested with a 0.9.0 save yet (release candidate). Rule 2q changes one row of the `Units` table. The game loads
-table rows from the mod's files at each load, so a game saved with 0.9.0 gets the fix when it loads. A civ that
-already has Astronomy can then train the Fleet Commander (likely, not tested).
+Rule 2q changes one row of the `Units` table. The game loads table rows from the mod's files at each load, so a game
+saved with 0.9.0 gets the fix when it loads. A civ that got Astronomy before the update can train the Fleet Commander
+after the load, with no new research: `update_090.js` loads a save made with the rules of 0.9.0 (20261215-174443-w1;
+on a build without rule 2q the same save fails, 20261215-172428-w1). Not tested with a save of a real 0.9.0 game.
 
 ## From 0.8.0 to 0.9.0
 

@@ -2418,7 +2418,9 @@ RULE_PROOFS = {
           "No game step can read it (the active modifier list never showed the effect, also in the Exploration world)",
     "2q": "fleet_commander.js (in the Antiquity world a coastal civ trains a Fleet Commander after its Exploration "
           "Breakthrough and Astronomy, not before; the Exploration world as the reference); negative control "
-          "--disable-rule traitlock (the unit stays locked: CAExpect=blocked passes there)",
+          "--disable-rule traitlock (the unit stays locked: CAExpect=blocked passes there); update_090.js (a game saved "
+          "with the rules of 0.9.0, Astronomy before the update: trainable after the load; fails on traitlock); "
+          "army_transition.js CAFleet=1 in the Antiquity world (ships, level and promotions kept across the transition)",
     "3": "GOV-AGE (a government of another age: FAIL)",
     "4": "test setting",
     "5": "meet_distant.js (meeting flag); deep_ocean_turn.js and ocean_damage.js (ocean travel); BUILD and GATE (reports)",

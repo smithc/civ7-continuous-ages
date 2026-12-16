@@ -12,7 +12,10 @@
 // test); slot 0 has as many land military units as before (no extra unit made from a shadow of a packed unit, none
 // lost); the loose Warrior is on its plot (control).
 // CAFleet=1 with StartAge=AGE_EXPLORATION: a Fleet Commander packs a Cog and a Carrack as well (a Carrack has several
-// class tags; its shadow can carry any of them), across the Modern transition.
+// class tags; its shadow can carry any of them), across the Modern transition. CAFleet=1 in the Antiquity world (rule 2q
+// lets a civ past its Exploration Breakthrough have a Fleet Commander there): it packs two Galleys, across the
+// Exploration transition. In both forms the Fleet Commander gets XP and two promotions, and phase 2 checks that it kept
+// them (the base game keeps a base commander; the unit inventory records promotions only of unique commanders).
 // Negative control: --disable-rule army (the kept units are not put back into their army).
 // CACommander=<unit type> (not in scenarios.json until proven in a game): the commander's type, for example LEGATUS with
 // Player0Civ=CIVILIZATION_ROME and CAPack=LEGION+LEGION. This run proves the packed Legions: the game removes packed
@@ -129,9 +132,29 @@ if (garrisonOn) {
   before.garrison = gu ? { id: garrison.id.id, type: GameInfo.Units.lookup(gu.type)?.UnitType, x: gu.location.x, y: gu.location.y } : null;
   expect("setup: a garrison of the packed type on the capital's plot", !!gu && gu.location.x === home.x && gu.location.y === home.y, { garrison: before.garrison, capital: home });
 }
-// CAFleet=1 (a game that starts in the Exploration world): a Fleet Commander on the coast packs a Cog and a Carrack.
+// CAFleet=1: a Fleet Commander on the coast packs two ships: a Cog and a Carrack in the Exploration world, two Galleys in
+// the Antiquity world (rule 2q: there slot 0 first gets the Exploration Breakthrough and the unlock nodes of the Fleet
+// Commander and the Galley, so the civ may have both). The commander gets XP and two promotions; phase 2 checks them.
 const fleetOn = (() => { try { return Number(Automation.getParameter("CurrentTest", "CAFleet") ?? 0) === 1; } catch (e) { return false; } })();
+const FLEET_SHIPS = startWorld === "AGE_ANTIQUITY" ? ["UNIT_GALLEY", "UNIT_GALLEY"] : ["UNIT_COG", "UNIT_CARRACK"];
+const FLEET_PROMOS = [["DISCIPLINE_FLEET_MANEUVER", "PROMOTION_FLEET_CHARTS"], ["DISCIPLINE_FLEET_ENGAGEMENT", "PROMOTION_FLEET_REINFORCED_HULL"]];
 let fleetCmd = null;
+if (fleetOn && startWorld === "AGE_ANTIQUITY") {
+  const gate = await caLive.grantNodeAndWait("NODE_TECH_CA_EXPLORATION_BREAKTHROUGH", me);
+  const fleetUnlocks = {};
+  for (const type of ["UNIT_FLEET_COMMANDER", ...new Set(FLEET_SHIPS)]) {
+    const nodes = Array.from(GameInfo.ProgressionTreeNodeUnlocks).filter((u) => u.TargetKind === "KIND_UNIT" && u.TargetType === type
+      && !u.RequiredTraitType).map((u) => u.ProgressionTreeNodeType);
+    let got = nodes.find((n) => caLive.hasNode(n, me)) ?? null;
+    for (const n of nodes) { if (got) break; if (await caLive.grantNodeAndWait(n, me)) got = n; }
+    fleetUnlocks[type] = got;
+  }
+  const fcTrain = caLive.canTrain("UNIT_FLEET_COMMANDER");
+  // Listed = unlocked (0.9.0 did not list it: 20261215-101623-w1). An inland capital cannot place a ship ("No suitable
+  // location to spawn this Unit.", 20261215-172949-w1), so the check does not ask for a capital that can train it.
+  expect("setup: the Exploration Breakthrough and the unlock nodes of the Fleet Commander and the Galley; the Fleet Commander is unlocked (rule 2q)",
+    gate && Object.values(fleetUnlocks).every((n) => n != null) && fcTrain.listed, { gate, fleetUnlocks, fcTrain });
+}
 if (fleetOn) {
   const COAST = GameInfo.Terrains.lookup("TERRAIN_COAST").$index;
   const coast = (p) => GameplayMap.getTerrainType(p.x, p.y) === COAST && (MapUnits.getUnits(p.x, p.y)?.length ?? 0) === 0;
@@ -145,15 +168,28 @@ if (fleetOn) {
     }
   }
   fleetCmd = fs ? await caLive.createUnitAndWait("UNIT_FLEET_COMMANDER", fs.p.x, fs.p.y) : null;
-  if (fs) { await caLive.createUnitAndWait("UNIT_COG", fs.a.x, fs.a.y); await caLive.createUnitAndWait("UNIT_CARRACK", fs.b.x, fs.b.y); }
+  if (fs) { await caLive.createUnitAndWait(FLEET_SHIPS[0], fs.a.x, fs.a.y); await caLive.createUnitAndWait(FLEET_SHIPS[1], fs.b.x, fs.b.y); }
   await settle();
   const fcan = fleetCmd ? Game.UnitCommands.canStart(fleetCmd.id, "UNITCOMMAND_PACK_ARMY", {}, false) : null;
   if (fcan?.Success) Game.UnitCommands.sendRequest(fleetCmd.id, "UNITCOMMAND_PACK_ARMY", {});
   await settle(3000);
   const f = fleetCmd ? Units.get(fleetCmd.id) : null;
   const fleet = f ? Armies.get(f.armyId) : null;
-  expect("setup: the Fleet Commander packed the Cog and the Carrack",!!fleet && fleet.unitCount === 2, { found: !!fs, canPack: !!fcan?.Success, unitCount: fleet?.unitCount,
+  expect(`setup: the Fleet Commander packed its two ships (${FLEET_SHIPS.join(", ")})`, !!fleet && fleet.unitCount === 2, { found: !!fs, canPack: !!fcan?.Success, unitCount: fleet?.unitCount,
     at: f ? { x: f.location.x, y: f.location.y } : null });
+  // XP and two promotions (as commander_promos.js does for a Legatus).
+  const fu = () => (fleetCmd ? Units.get(fleetCmd.id) : null);
+  try { if (typeof Units.changeExperience === "function" && fu()) Units.changeExperience(fu().id, 600); } catch (e) { /* the check below fails */ }
+  await settle();
+  for (const [d, p] of FLEET_PROMOS) {
+    const args = { PromotionType: Database.makeHash(p), PromotionDisciplineType: Database.makeHash(d) };
+    const can = fu() ? Game.UnitCommands.canStart(fu().id, UnitCommandTypes.PROMOTE, args, false) : null;
+    if (can?.Success) Game.UnitCommands.sendRequest(fu().id, UnitCommandTypes.PROMOTE, args);
+    for (let i = 0; i < 15 && !fu()?.Experience?.hasPromotion?.(d, p); i++) await settle(200);
+  }
+  const promos = FLEET_PROMOS.filter(([d, p]) => fu()?.Experience?.hasPromotion?.(d, p)).map(([, p]) => p);
+  expect("setup: the Fleet Commander has XP and its two promotions", promos.length === FLEET_PROMOS.length,
+    { promos, level: fu()?.Experience?.getLevel ?? null, xp: fu()?.Experience?.experiencePoints ?? null });
 }
 // To the age end, slot 0 only ending its turns (with caLive.advance the AI plays slot 0 and unpacked the army: run
 // 20261124-220017-w1); the game then makes the transition itself.
@@ -176,7 +212,12 @@ before.landTypes = landMilitary().map((u) => GameInfo.Units.lookup(u.type)?.Unit
 expect(`before the age end: the army still holds its ${PACK.length} units`, (army2?.unitCount ?? 0) === PACK.length, { unitCount: army2?.unitCount, commander: before.commander });
 if (fleetCmd) {
   const f2 = Units.get(fleetCmd.id);
-  before.fleet = f2 ? { x: f2.location.x, y: f2.location.y, count: Armies.get(f2.armyId)?.unitCount } : null;
+  const fleetShips = f2 ? Players.get(me).Units.getUnitIds().map((id) => Units.get(id))
+    .filter((u) => u && u.id.id !== f2.id.id && u.armyId?.id === f2.armyId?.id) : [];
+  before.fleet = f2 ? { x: f2.location.x, y: f2.location.y, count: Armies.get(f2.armyId)?.unitCount,
+                        types: fleetShips.map((u) => GameInfo.Units.lookup(u.type)?.UnitType).sort(),
+                        level: f2.Experience?.getLevel ?? null,
+                        promos: FLEET_PROMOS.filter(([d, p]) => f2.Experience?.hasPromotion?.(d, p)).map(([d, p]) => [d, p]) } : null;
   expect("before the age end: the fleet still holds its two ships",before.fleet?.count === 2, before.fleet);
 }
 expect("the age is at its end", left() <= 0, { turn: Game.turn, left: left() });
@@ -207,11 +248,17 @@ if (prev.fleet) {
   const fc = commanders.find((u) => u.location.x === prev.fleet.x && u.location.y === prev.fleet.y);
   const fleet = fc ? Armies.get(fc.armyId) : null;
   const inFleet = fc ? units.filter((u) => u.id.id !== fc.id.id && u.armyId?.id === fc.armyId?.id) : [];
-  const cogs = units.filter((u) => ["UNIT_COG", "UNIT_CARRACK"].includes(GameInfo.Units.lookup(u.type)?.UnitType));
-  expect("test: the Fleet Commander's fleet still holds its two ships (a Cog and a Carrack), with no plot of their own", (fleet?.unitCount ?? 0) === 2 && inFleet.length === 2
-    && inFleet.some((u) => GameInfo.Units.lookup(u.type)?.UnitType === "UNIT_CARRACK")
+  const ships = units.filter((u) => GameInfo.Units.lookup(u.type)?.Domain === "DOMAIN_SEA" && !u.isCommanderUnit);
+  const fleetTypes = inFleet.map((u) => GameInfo.Units.lookup(u.type)?.UnitType).sort();
+  expect(`test: the Fleet Commander's fleet still holds its two ships (${(prev.fleet.types ?? []).join(", ")}), with no plot of their own`,
+    (fleet?.unitCount ?? 0) === 2 && inFleet.length === 2 && JSON.stringify(fleetTypes) === JSON.stringify(prev.fleet.types ?? [])
     && inFleet.every((u) => u.location.x < 0 || (u.location.x === fc.location.x && u.location.y === fc.location.y)),
-    { fleetCommander: fc ? info(fc) : null, unitCount: fleet?.unitCount, inFleet: inFleet.map(info), cogs: cogs.map(info) });
+    { fleetCommander: fc ? info(fc) : null, unitCount: fleet?.unitCount, before: prev.fleet.types, inFleet: inFleet.map(info), ships: ships.map(info) });
+  const promosNow = (prev.fleet.promos ?? []).filter(([d, p]) => fc?.Experience?.hasPromotion?.(d, p)).map(([, p]) => p);
+  const levelNow = fc?.Experience?.getLevel ?? null;
+  expect("test: the Fleet Commander kept its level and its promotions", !!fc && (prev.fleet.promos ?? []).length === 2
+    && promosNow.length === prev.fleet.promos.length && levelNow != null && levelNow >= (prev.fleet.level ?? 0),
+    { before: { level: prev.fleet.level, promos: (prev.fleet.promos ?? []).map(([, p]) => p) }, now: { level: levelNow, promos: promosNow } });
 }
 expect("the commander was kept on its plot", !!cmd && !!prev.commander && cmd.location.x === prev.commander.x && cmd.location.y === prev.commander.y,
   { commander: cmd ? info(cmd) : null, before: prev.commander });

@@ -261,7 +261,7 @@ Rule 6: past the gate, a ship ordered across deep ocean stops on the first deep-
 
 [army_transition.js](../../generator/scenarios/army_transition.js)
 
-**Setup.** Egypt; `StartAge=AGE_EXPLORATION CAFleet=1`
+**Setup.** Egypt; `StartAge=AGE_EXPLORATION CAFleet=1`; `CAFleet=1` (the Antiquity world)
 
 Units packed in a commander (a player report of 2026-11-13), build `--age-points 8 --fast-test 0.01`. An Army Commander packs a Warrior and two Slingers in the Antiquity world (two Warriors in the Exploration world); a Warrior stays on the map, 3 or more plots away ("pack army" takes the units next to the commander); slot 0 then only ends its turns to the age end (with `caLive.advance` the AI unpacked the army). In the next world the army holds as many units as before, of the same classes, with no plot of their own (a packed unit's location is -9999, -9999); slot 0 has as many land military units as at the age end (no extra unit, none lost); the loose Warrior kept its plot (control). `StartAge=AGE_EXPLORATION CAFleet=1`: a Fleet Commander packs two Cogs as well, through the Modern transition. Before the fix: the army came back empty and the Warriors stood in the capital (20261124-221155-w1, an earlier form of the scenario whose setup checks wanted a count of 3 for an army of 2). Passed: 20261124-233907-w1 (Antiquity) and 234027-w1 (fleet; the `ARMIES` records: 20 packed units of 6 civs, all back); with the fleet's second ship a Carrack (several class tags) and the final repack (9e00cf3): 20261125-034049-w1 and 034221-w1 in the set 20261125-032604. `CAFar=1` (not in the list): the commander 6 plots from the capital (20261125-010838-w7). `StartAge=AGE_EXPLORATION CAPack=SWORDSMAN+SWORDSMAN CAGarrison=1 CAGarrisonType=WARRIOR`: an older Warrior garrison stands on the capital's plot, where the game puts the packed units; the army must hold the same unit types as before, and the garrison must stay (unit ids are matched by their low 16 bits: the load can renumber the high part, 20261125-105727-w1). With the earlier ranking the garrison went into the army in place of a Swordsman (20261125-110820-w1); with the stronger unit first: passed (111349-w1). With two Warriors of the same cost (`CAGarrison=1` only, not in the list) the garrison still goes into the army (110237-w1; known limit U-ARMY-GARRISON). The three entries on the final code: 20261125-111057-w1, 111216-w1, 111349-w1. The three entries with the unit inventory (0.9.0): 20261206-231613-w1, 231739-w1, 231922-w1.
 
@@ -270,6 +270,17 @@ Entries for the unit step of 0.9.0 (in the list since 0.9.0). The army's types a
 - `CAPack=MEDJAY+SLINGER` (Egypt to Hawaii): the game removes the packed Medjay (on 0.8.0 it was lost: 20261124-232601-w1). With the unit inventory the army holds a Warrior and the Slinger, and slot 0 has as many land military units as at the age end (passed 20261206-231217-w1).
 - `CAPack=MEDJAY+SLINGER CANoInventory=1`: the age-end record is off, so the shadow plan alone decides, as in multiplayer. Passed (20261206-231344-w1); negative control below.
 - `Player0Civ=CIVILIZATION_ROME CAPack=LEGION+LEGION CACommander=LEGATUS CACivMode=AGE_TRANSITION_CIV_SELECTION_MODE_PERSISTENCE`: Rome keeps its civ, and the game removes its two packed Legions. The army holds two Legions again, and the commander is a Legatus (passed 20261206-234012-w1, with Bronze Working granted so that the civ may have Legions). The shadow plan alone also passes this entry (`--disable-rule inventory`, 20261206-234145-w1), so it does not tell the two apart. In these runs the game kept the Legatus: no scenario makes the game remove a commander. The restore of a lost commander is seen in whole games (`INVENTORY` deficit `LAND/COMMANDER`, see the [0.9.0 record](../releases/0.9.0.md)).
+
+Entries for the Fleet Commander (0.10.0). In both fleet forms the Fleet Commander also gets XP and two promotions
+(Charts, Reinforced Hull), and the next world checks that it kept its level and both promotions. The game keeps a base
+commander by itself; the unit inventory records promotions only of unique commanders.
+
+- `CAFleet=1` in the Antiquity world (rule 2q): slot 0 gets its Exploration Breakthrough, Astronomy and Sailing; the
+  Fleet Commander must be listed in the capital (unlocked). It packs two Galleys, across the Exploration transition.
+  Passed: 20261215-174127-w1 (level 8 to 9, both promotions, both Galleys still packed). The first run,
+  20261215-172949-w1, passed every transition check but failed its setup check: that check asked that the capital can
+  train the Fleet Commander, and Egypt's capital is not on the coast ("No suitable location to spawn this Unit.").
+- `StartAge=AGE_EXPLORATION CAFleet=1`, with the promotions: passed 20261215-173118-w1.
 
 ## inventory_store.js
 
@@ -481,6 +492,22 @@ Rule 2p, one transition. Antiquity world: Literacy researched the normal way giv
 
 Rule 2n in a game **updated from 0.5.1** during a world age (suite `ContinuousAgesLiveLoad.json`, save `CA_UPD051_AQ`, build `--age-points 12 --fast-test 0.01`). Loaded Antiquity world: the save and the rule's rows (controls); Currency's original modifier, attached under the old rules, is still active; Shipbuilding researched after the update protects a new Cog at once, and so does its mastery; known limit: Currency mastered after the update adds +1 specialist cap once more until the next world (the old instance and the copy). Exploration world: the depth-2 copies are active, the old instance and the double are gone, and two new ships take no damage. Slot 0 ends its own turns. Passed in 20261111-143506-w1 (14 checks; a first form in 20261111-133641-w1).
 
+## update_090.js
+
+[update_090.js](../../generator/scenarios/update_090.js)
+
+**Setup.** `CA_UPD090_AQ`: `make_save_090.js` with `--disable-rule traitlock` (the rules of 0.9.0; 20261215-172344-w1), copied to the test saves
+
+Rule 2q in a game **updated from 0.9.0** (suite `ContinuousAgesLiveLoad.json`, save `CA_UPD090_AQ`, the default checks build). In the save, Tonga got its Exploration Breakthrough and Astronomy in the Antiquity world before the update, and the Fleet Commander was locked. Nothing is granted after the load. Controls: the save loaded, with the Breakthrough and Astronomy. Tests: the Fleet Commander has no trait, it can be trained, and its build order enters the capital's queue (control: the Kalia, the same way). Passed: 20261215-174443-w1. The same save on `--disable-rule traitlock` failed (20261215-172428-w1: the trait stayed, and the unit was not listed). A build with `--disable-rule traitlock --checks` has the same data files as the published 0.9.0 zip, byte for byte; only the modinfo and `ui/ca-civ-age.js` differ. A purchase does not work as the test: in this save the game refuses to buy any ship in the capital, also the Kalia, with "No suitable location to spawn this Unit." (20261215-172707-w1, 174052-w1).
+
+## make_save_090.js
+
+[make_save_090.js](../../generator/scenarios/make_save_090.js)
+
+**Setup.** Tonga; `--disable-rule traitlock`
+
+Not a test (not in the list): makes `CA_UPD090_AQ` for `update_090.js` with the rules of 0.9.0 for the Fleet Commander. Its checks: the trait lock is in the data, an Antiquity warship can be trained (a coastal capital), and after the Exploration Breakthrough and Astronomy the Fleet Commander is still refused. Then it saves. Passed: 20261215-172344-w1.
+
 ## make_save_051.js
 
 [make_save_051.js](../../generator/scenarios/make_save_051.js)
@@ -589,7 +616,8 @@ No DLC content of other ages is copied (as 0.8.0). These controls ran on the bra
 
 ### `build_mod.py --disable-rule traitlock`, then `fleet_commander.js` (`CAExpect=blocked`)
 
-The Fleet Commander keeps its Antiquity trait lock, as in 0.9.0: after the Exploration Breakthrough and Astronomy it is still refused (20261215-121718-w1, passed as `CAExpect=blocked`). The default form failed on the 0.9.0 build for the same reason (20261215-101623-w1).
+The Fleet Commander keeps its Antiquity trait lock, as in 0.9.0: after the Exploration Breakthrough and Astronomy it is still refused (20261215-121718-w1, passed as `CAExpect=blocked`). The default form failed on the 0.9.0 build for the same reason (20261215-101623-w1). `update_090.js` on this build
+failed too (20261215-172428-w1): a civ that got Astronomy before the update still cannot train the Fleet Commander.
 
 ### `build_mod.py --disable-rule 6d`, then `distant_land.js` (`CAExpect=blocked`) and `distant_transition.js`
 
