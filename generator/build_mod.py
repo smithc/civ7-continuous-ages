@@ -49,8 +49,7 @@ MOD_NAME = "Continuous Ages"
 # The full player text and the release notes are in workshop/description.bbcode.
 MOD_DESCRIPTION = ("One continuous game: each civilization moves through the ages at its own pace, and nothing "
                    "resets at an age transition. Version {mod_version}, for Civilization VII {game_version}. "
-                   "Enable it before you start a new game. "
-                   "Details and known limits: https://github.com/smithc/civ7-continuous-ages")
+                   "Enable it before you start a new game.")
 # CIV7_REPO_ROOT: a regression set builds from a copy of generator/ (regression.py); the output stays in the repo.
 REPO = Path(os.environ["CIV7_REPO_ROOT"]).resolve() if os.environ.get("CIV7_REPO_ROOT") else Path(__file__).resolve().parent.parent
 OUT = REPO / "build" / MOD_ID
