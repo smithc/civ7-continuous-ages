@@ -2347,7 +2347,11 @@ RULE_PROOFS = {
           "fail); the shadow plan: army_transition.js CAPack=MEDJAY+SLINGER CANoInventory=1, negative control --disable-rule "
           "shadowplot (the Medjay is lost); commander promotions: commander_promos.js (a lost Legatus, recorded by a test "
           "hook, comes back on its plot with its level, XP and both promotions; CMDRESTORE and CMDPROMO records; COMMANDER "
-          "FAIL in whole games), negative control --disable-rule cmdpromo (the test form fails; CAExpect=none passes there)",
+          "FAIL in whole games), negative control --disable-rule cmdpromo (the test form fails; CAExpect=none passes there); "
+          "the type after a civ change: inventory_convert.js (a lost Keshig and tier-2 Keshig come back as a Heavy Archer "
+          "and a Crossbowman), negative control --disable-rule invconvert (CAExpect=first); a promotion call refused with no "
+          "reason keeps its slot: commander_promos.js CAPromoRetry=1, negative control --disable-rule promoretry "
+          "(CAExpect=cleared)",
     "2d": "production and purchase leaks, units held at the age end (LEAK FAIL); gate_content.js",
     "2f": "production leaks of Exploration civ-tree items in the Modern world (LEAK FAIL)",
     "2g": "upgrade_across_ages.js",
@@ -2457,6 +2461,8 @@ DISABLE_RULES = {"2i": "unique units block their base units again", "6b": "no de
                  "shadowplot": "where no unit inventory decides, the unit step counts two shadows per unit of a unique type or its base type (up to 0.8.0)",
                  "inventory": "the unit step does not use the unit inventory of the age end (only the shadow plan)",
                  "cmdpromo": "a unique commander that the unit inventory makes again has no level, XP or promotions",
+                 "promoretry": "a commander promotion that the game refuses with no reason (before the UI's startup) is lost: its slot is cleared (up to 0.9.0)",
+                 "invconvert": "after a civ change the unit inventory restores the first recorded type of a class (up to 0.9.0: a tier-2 Keshig came back as a Heavy Archer)",
                  "traitlock": "units keep the trait lock of an earlier world: no Fleet Commander in the Antiquity world (up to 0.9.0)",
                  "meet": "no meeting flag at the Exploration Breakthrough", "civic-gate": "the 0.2.1 civic dead end",
                  "oldres": "kept resources of an earlier age have no effects and the first age's text (up to 0.4.0)",
@@ -3174,7 +3180,8 @@ def main() -> None:
             raise SystemExit("--disable-rule army: the marker CA_REPACK_ARMIES is not in the transition script")
         script = script.replace(marker, "var g_caRepackArmies = false; // CA_REPACK_ARMIES")
     # Negative controls of the unit step (test builds): its switch in the transition script is off.
-    for rule, switch in (("shadowplot", "g_caShadowPlot"), ("inventory", "g_caInventory"), ("cmdpromo", "g_caCmdPromo")):
+    for rule, switch in (("shadowplot", "g_caShadowPlot"), ("inventory", "g_caInventory"), ("cmdpromo", "g_caCmdPromo"),
+                         ("invconvert", "g_caInvConvert")):
         marker = f"var {switch} = true; // CA_"
         if rule in disabled_rules(args):
             if script.count(marker) != 1:
@@ -3190,6 +3197,14 @@ def main() -> None:
     (OUT / "ui").mkdir(parents=True, exist_ok=True)
     for f in ("ca-civ-age.js", "ca-tree-layout.js"):
         shutil.copyfile(Path(__file__).parent / "ui" / f, OUT / "ui" / f)
+    if "promoretry" in disabled_rules(args):
+        # Negative control (test build): a promotion refused with no reason clears its slot (up to 0.9.0).
+        ui_js = OUT / "ui" / "ca-civ-age.js"
+        marker = "var g_caCmdPromoRetry = true; // CA_CMD_PROMO_RETRY"
+        text = ui_js.read_text(encoding="utf-8")
+        if text.count(marker) != 1:
+            raise SystemExit("--disable-rule promoretry: the switch g_caCmdPromoRetry is not in ui/ca-civ-age.js once")
+        ui_js.write_text(text.replace(marker, "var g_caCmdPromoRetry = false; // CA_CMD_PROMO_RETRY"), encoding="utf-8")
     if not args.checks:
         # The scenarios' test hooks (CA_TEST_HOOK_BEGIN ... END in ui/ca-civ-age.js) are not in the player's build.
         ui_js = OUT / "ui" / "ca-civ-age.js"

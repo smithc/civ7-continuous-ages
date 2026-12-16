@@ -166,6 +166,7 @@ changed after it. Reason: on 2026-11-07 a failed install went unseen, and a nega
 - [inventory_store.js](#inventory_storejs)
 - [inventory_restore.js](#inventory_restorejs)
 - [commander_promos.js](#commander_promosjs)
+- [inventory_convert.js](#inventory_convertjs)
 - [dlc_wonder_world.js](#dlc_wonder_worldjs)
 - [dlc_units_transition.js](#dlc_units_transitionjs)
 - [dlc_node_depth.js](#dlc_node_depthjs)
@@ -305,6 +306,16 @@ A unit that the load loses with no shadow (the Mamluk case of 20261107-222452-w2
 **Setup.** Rome with `CACivMode=AGE_TRANSITION_CIV_SELECTION_MODE_PERSISTENCE`, `--age-points 8 --fast-test 0.01`
 
 Commander promotions (rule 2c, 0.9.0). Antiquity world: slot 0 gets the Legatus's unlock node and a Legatus, XP from the UI, and two promotions (Mobility, then Harassment); slot 0 ends its turns to the age end, and the UI records the commander. The game kept this Legatus in every run (20261207-010701-w1, 011116-w1, 021218-w1), so the real commander is only a continuity check. The proof is a second case that always applies: a test hook of the checks build (`caCommanderTestExtra`, not in the player's build) records one more Legatus for slot 0, at level 2 with 20 XP and the same two promotions, on a free plot near the capital, with an id that no unit has. The load "loses" it. Exploration world: a commander stands on the recorded plot, with the recorded level, at least the recorded XP, and both promotions, which the UI applied on the local player's turn. Records: `CMDRESTORE` (level and XP before and after `Units.changeExperience` in the transition script) and `CMDPROMO` (promotions applied and refused). Passed: 20261207-022947-w1. The runs before it (20261207-013548-w1, 013841-w1, 015543-w1, 015901-w1, 021218-w1, 021719-w1) failed on a slot-matching error by unit id, fixed (see [Units](mechanics.md#units)). `CAExpect=none` is the form for the negative control (below).
+
+`CAPromoRetry=1` (0.10.0): a test hook in the UI script makes the first promotion call of the session act as refused with no reason, as before the game interface's startup. That call was the local turn's; its slot stayed, and the scenario's next call applied both promotions: 20261216-153912-w1. `CAExpect=cleared` is the form for the negative control `promoretry` (below). The first form of this test set the hook only in phase 2, after the turn had already applied the promotions (20261216-152224-w1). The plain form passed again with the ready fix (20261216-152348-w1); in regression 20261216-135323 it failed (150406-w1): its call came 1 s before the interface's startup, and the game refused both promotions.
+
+## inventory_convert.js
+
+[inventory_convert.js](../../generator/scenarios/inventory_convert.js)
+
+**Setup.** Mongolia, `StartAge=AGE_EXPLORATION`, `--age-points 8 --fast-test 0.01`
+
+The unit inventory's type choice after a civ change (rule 2c, 0.10.0; found in regression 20261216-135323, Time-Tested item, 20261216-141459-w5: Mongolia changed to Qing, the game removed a Keshig and a tier-2 Keshig, and both came back as Heavy Archers). Exploration world: slot 0 has a Keshig and a tier-2 Keshig (both ranged), and the test hook adds one more of each to the record. Modern world (a new civ: Mongolia has no Modern civ): one unit more of each base type than at the age end, a Heavy Archer and a Crossbowman. Passed: 20261216-152056-w1. `CAExpect=first` is the form for the negative control `invconvert` (below).
 
 ## dlc_wonder_world.js
 
@@ -605,6 +616,14 @@ Failed for the right reason: the army and the fleet came back empty, and the con
 The transition script does not use the age-end record (the shadow plan alone). Each failed for the right reason: `inventory_store.js` found the counts not cleared and slot 0's classes not the record's (20261206-232501-w1; also 221802-w1); `inventory_restore.js` made no unit for the recorded extra (232609-w1; also 222050-w1); `army_transition.js` with Rome's packed Legions, without Bronze Working, gave Warriors in place of the Legions (232325-w1). With Bronze Working the shadow plan also gives Legions (234145-w1 passed), so that entry is not a control of the inventory.
 
 A whole game on this build (`iterate.py --disable-rule inventory`, the transition suite, 20261207-021005-w2) shows the shadow plan alone, as in multiplayer: no unit lost or extra by class; a lost Legatus stayed lost (`KNOWN LIMIT (U-UNIQUE-COMMANDER)`). Its INVENTORY FAIL lines were a check error (the check did not know a rule-off build; fixed, the report now says "rule off in this build").
+
+### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule invconvert`, then `inventory_convert.js` (`CAExpect=first`)
+
+After a civ change, only a kept unit of the same type counts against the record, as in 0.9.0. Both lost units came back as Heavy Archers, the first recorded type's conversion: the control form `CAExpect=first` expects that and passed (20261216-153007-w1). The regression run that found it: 20261216-141459-w5.
+
+### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule promoretry`, then `commander_promos.js` (`CAPromoRetry=1 CAExpect=cleared`)
+
+A promotion call that the game refuses with no reason clears the slot, as in 0.9.0. The test hook refused the local turn's first call; the scenario's next call then applied nothing: the control form expects that and passed (20261216-154217-w1). The run that found it: 20261216-150406-w1 (a call 1 s before the interface's startup).
 
 ### `build_mod.py --age-points 8 --fast-test 0.01 --disable-rule cmdpromo`, then `commander_promos.js`
 

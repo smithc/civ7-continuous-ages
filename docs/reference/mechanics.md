@@ -52,7 +52,11 @@ For what a player sees, read [Mechanics](../mechanics.md).
   exactly the units missing in each class: first at a shadow that no kept unit explains (an army shadow first, so the
   repack packs the unit), else at the capital or another city. The type is the recorded type when the civ may still
   have it (a generic type, a unique unit of its own civ or of its legacy civ), else the type of the game's own
-  conversion, else the best unit of the class. A lost commander comes back first, on its army's plot: the civ's own
+  conversion, else the best unit of the class. To find which recorded types are missing, each kept unit first takes
+  its own recorded type, then a recorded type with the same base type, which the game converted to it at a civ change
+  (version 0.10.0). Up to 0.9.0 only the same type counted: after Mongolia changed to Qing, the game removed a Keshig
+  and a tier-2 Keshig, and both came back as Heavy Archers, the first recorded type's conversion, instead of a Heavy
+  Archer and a Crossbowman (20261216-141459-w5). A lost commander comes back first, on its army's plot: the civ's own
   unique commander for a civ that kept its civ, else the commander that the game's conversion gives (the new civ's
   unique commander only when the civ may have it). A unit that left no shadow comes back too, and a shadow left over
   makes nothing. The record is used once, then cleared. Records: `INVREC` (UI.log), `INVENTORY` and `INVRESTORE`
@@ -71,7 +75,10 @@ For what a player sees, read [Mechanics](../mechanics.md).
   level 2 with 44 XP came back at level 0 and was set to level 2 with 44 XP). On the local player's turn the UI then
   applies the recorded promotions one at a time, prerequisites first and commendations last. It skips a promotion that
   the unit already has, logs one that the game refuses with the game's reasons (for example no point left because the
-  player spent them first), and clears the slot (`CMDPROMO` records). An AI player spends the restored points itself.
+  player spent them first), and clears the slot (`CMDPROMO` records). It waits until the game's interface has started
+  (version 0.10.0): before that the game refused every request with no reason, and up to 0.9.0 the slot was then
+  cleared and the promotions lost (20261216-150406-w1, a call 1 s before the startup). A request refused with no reason
+  also keeps the slot for the next local turn. An AI player spends the restored points itself.
   Proof: `commander_promos.js` (20261207-022947-w1).
 - **Single player only.** The UI writes the inventory: a direct change of the game state that, in multiplayer, each
   client would make on its own. A gameplay script cannot write it instead: in a probe game the game did not run a

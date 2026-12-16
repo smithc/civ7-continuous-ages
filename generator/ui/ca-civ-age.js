@@ -1,6 +1,7 @@
 // Continuous Ages: shows the local civ's own age (set by its Breakthrough techs) next to the world age.
 // Each civ has its own age in this mod; the game's own UI shows only the world age.
 import { Options, OptionType, CategoryType } from '/core/ui/options/model-options.js';
+import { InterfaceMode } from '/core/ui/interface-modes/interface-modes.js';
 const GATES = [
   ["NODE_TECH_CA_MODERN_BREAKTHROUGH", "AGE_MODERN"],
   ["NODE_TECH_CA_EXPLORATION_BREAKTHROUGH", "AGE_EXPLORATION"],
@@ -235,10 +236,27 @@ function caCommanderSlotValues(player) {
 // again (slot flag "to promote"), prerequisites first, commendations last; one request at a time (the game applies it a
 // moment later). A promotion the unit already has (a free one: Hazarapatis's Initiative) is skipped; one the game refuses
 // (a prerequisite, no point left: the player spent them first) is logged with its reasons. The slot is then cleared.
+// Not before the game UI's startup: the game refused every request with no reason before it, and the slot was cleared,
+// so the promotions were lost for good (regression 20261216-135323, run 150406-w1: the call came 1 s before the
+// startup). The call waits for the startup (up to 2 minutes), and a request refused with no reason keeps its slot for
+// the next local turn (g_caCmdPromoRetry; false only in the negative-control build --disable-rule promoretry).
+var g_caCmdPromoRetry = true; // CA_CMD_PROMO_RETRY
 let caCmdBusy = false;
-async function caCommanderPromotionsApply(source) {
+async function caCommanderPromotionsApply(source, tries = 0) {
   if (caCmdBusy) return;
+  if (g_caCmdPromoRetry && InterfaceMode.getCurrent() === "INTERFACEMODE_UNSET") {
+    if (tries < 120) setTimeout(() => caCommanderPromotionsApply(source, tries + 1), 1000);
+    return;
+  }
   caCmdBusy = true;
+  let refuseAll = false;
+  // CA_TEST_HOOK_BEGIN (build_mod.py removes this block from a build without --checks)
+  // Test hook (scenarios/commander_promos.js, suite parameter CAPromoRetry=1): the first call of the session, from the
+  // local turn or from the scenario, acts as if the game refused every request with no reason, as before the UI's
+  // startup. globalThis.caCmdPromoTestRefused names the source of that call.
+  const retryTest = (() => { try { return `${Automation.getParameter("CurrentTest", "CAPromoRetry") ?? ""}` === "1"; } catch (e) { return false; } })();
+  if (retryTest && !globalThis.caCmdPromoTestRefused) { refuseAll = true; globalThis.caCmdPromoTestRefused = source; }
+  // CA_TEST_HOOK_END
   try {
     if (Configuration.getGame()?.isAnyMultiplayer) return;
     const me = GameContext.localPlayerID;
@@ -278,8 +296,8 @@ async function caCommanderPromotionsApply(source) {
       for (const e of order) {
         if (unit.Experience?.hasPromotion?.(e.d, e.p)) { rec.had.push(e.p.replace("PROMOTION_", "")); continue; }
         const args = { PromotionType: Database.makeHash(e.p), PromotionDisciplineType: Database.makeHash(e.d) };
-        const can = Game.UnitCommands.canStart(unit.id, UnitCommandTypes.PROMOTE, args, false);
-        if (!can?.Success) { rec.refused.push({ p: e.p.replace("PROMOTION_", ""), why: (can?.FailureReasons ?? []).slice(0, 2) }); continue; }
+        const can = refuseAll ? { Success: false, FailureReasons: [] } : Game.UnitCommands.canStart(unit.id, UnitCommandTypes.PROMOTE, args, false);
+        if (!can?.Success) { rec.refused.push({ p: e.p.replace("PROMOTION_", ""), why: (can?.FailureReasons ?? []).slice(0, 2), noReason: (can?.FailureReasons ?? []).length === 0 }); continue; }
         Game.UnitCommands.sendRequest(unit.id, UnitCommandTypes.PROMOTE, args);
         for (let i = 0; i < 15 && !Units.get(unit.id)?.Experience?.hasPromotion?.(e.d, e.p); i++) await wait(200);
         if (Units.get(unit.id)?.Experience?.hasPromotion?.(e.d, e.p)) rec.applied.push(e.p.replace("PROMOTION_", ""));
@@ -288,8 +306,9 @@ async function caCommanderPromotionsApply(source) {
       rec.recordedLevel = Math.floor(c / 2 ** 12) % 64;
       rec.level = Units.get(unit.id)?.Experience?.getLevel ?? null;
       rec.pointsLeft = Units.get(unit.id)?.Experience?.getStoredPromotionPoints ?? null;
+      rec.kept = g_caCmdPromoRetry && rec.refused.some((r) => r.noReason);
       console.warn(`[CA-CHECK][CMDPROMO] ${JSON.stringify(rec)}`);
-      clear(k);
+      if (!rec.kept) clear(k);
     }
   } catch (e) {
     console.warn(`[CA-CHECK][ERROR] commander promotions: ${e}`);

@@ -86,7 +86,9 @@ const u = unit();
 const before = { world: GameInfo.Ages.lookup(Game.age)?.AgeType, civ: GameInfo.Civilizations.lookup(Players.get(me).civilizationType)?.CivilizationType,
   id16: u ? u.id.id & 0xFFFF : null, level: u?.Experience?.getLevel ?? null, xp: u?.Experience?.experiencePoints ?? null,
   points: u?.Experience?.getStoredPromotionPoints ?? null, promotions: PROMOS.filter(([d, p]) => u?.Experience?.hasPromotion?.(d, p)), hook: HOOK,
-  expectNone: (() => { try { return `${Automation.getParameter("CurrentTest", "CAExpect") ?? ""}` === "none"; } catch (e) { return false; } })() };
+  expectNone: (() => { try { return `${Automation.getParameter("CurrentTest", "CAExpect") ?? ""}` === "none"; } catch (e) { return false; } })(),
+  promoRetry: (() => { try { return `${Automation.getParameter("CurrentTest", "CAPromoRetry") ?? ""}` === "1"; } catch (e) { return false; } })(),
+  expectCleared: (() => { try { return `${Automation.getParameter("CurrentTest", "CAExpect") ?? ""}` === "cleared"; } catch (e) { return false; } })() };
 expect("the age is at its end", left() <= 0, { turn: Game.turn, left: left() });
 setInterval(() => { if (Players.get(me)?.isTurnActive) GameContext.sendTurnComplete(); }, 3000);  // ends with the page
 return { ok: checks.every((x) => x.ok), checks, before, transition: { auto: true } };
@@ -101,10 +103,26 @@ const cmds = Players.get(me).Units.getUnitIds().map((id) => Units.get(id)).filte
 const info = (x) => ({ id: x.id.id, type: GameInfo.Units.lookup(x.type)?.UnitType, level: x.Experience?.getLevel ?? null, xp: x.Experience?.experiencePoints ?? null,
   points: x.Experience?.getStoredPromotionPoints ?? null });
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-// The UI step (it also runs on the local player's turn); then wait for the promotions.
-await globalThis.caCommanderPromotionsApply?.("scenario");
 const hook = prev.hook ?? {};
 const promosOf = (x, list) => (list ?? []).filter(([d, p]) => Units.get(x.id)?.Experience?.hasPromotion?.(d, p)).map(([, p]) => p);
+const param2 = (k) => { try { return `${Automation.getParameter("CurrentTest", k) ?? ""}`; } catch (e) { return ""; } };
+// CAPromoRetry=1: the first call of the session acts as if the game refused every request with no reason (the test hook
+// in ui/ca-civ-age.js reads the suite parameter), as before the UI's startup (20261216-150406-w1). That call is the
+// local turn's when it came first (20261216-152224-w1: the turn applied both promotions before phase 2), else the
+// scenario's. The slot must stay for the next call. CAExpect=cleared (the --disable-rule promoretry build): the old
+// behavior, the slot is cleared and the promotions stay lost.
+const retryTest = !!prev.promoRetry || param2("CAPromoRetry") === "1";
+const expectCleared = !!prev.expectCleared || param2("CAExpect") === "cleared";
+if (retryTest) {
+  for (let i = 0; i < 10 && !globalThis.caCmdPromoTestRefused; i++) await wait(500);
+  if (!globalThis.caCmdPromoTestRefused) await globalThis.caCommanderPromotionsApply?.("scenario-first");
+  const h = Players.get(me).Units.getUnitIds().map((id) => Units.get(id)).find((x) => x?.isCommanderUnit && x.location.x === hook.x && x.location.y === hook.y);
+  expect("setup (CAPromoRetry): the first call was refused with no reason (test hook) and applied no promotion",
+    !!globalThis.caCmdPromoTestRefused && !!h && promosOf(h, hook.promotions).length === 0,
+    { hook, refusedCall: globalThis.caCmdPromoTestRefused ?? null, has: h ? promosOf(h, hook.promotions) : null });
+}
+// The UI step (it also runs on the local player's turn); then wait for the promotions.
+await globalThis.caCommanderPromotionsApply?.("scenario");
 // Case 1, the hook: the commander made again on the hook's plot.
 const fromHook = cmds.find((x) => x.location.x === hook.x && x.location.y === hook.y);
 expect("test (hook): a commander came back on the recorded plot", !!fromHook, { hook, commanders: cmds.map(info) });
@@ -114,6 +132,11 @@ if (fromHook && prev.expectNone) {
   const r = Units.get(fromHook.id);
   expect("control (CAExpect=none): the hook's commander came back below the recorded level and without its promotions",
     (r?.Experience?.getLevel ?? 0) < hook.level && promosOf(r, hook.promotions).length === 0, { recorded: { level: hook.level }, now: info(r), has: promosOf(r, hook.promotions) });
+} else if (fromHook && expectCleared) {
+  await wait(3000);
+  const r = Units.get(fromHook.id);
+  expect("control (CAExpect=cleared): after the refused first call the second call applied nothing (the slot was cleared)",
+    promosOf(r, hook.promotions).length === 0, { recorded: (hook.promotions ?? []).map(([, p]) => p), has: promosOf(r, hook.promotions) });
 } else if (fromHook) {
   for (let i = 0; i < 20 && promosOf(fromHook, hook.promotions).length < (hook.promotions ?? []).length; i++) await wait(300);
   const r = Units.get(fromHook.id);
