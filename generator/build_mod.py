@@ -40,7 +40,7 @@ import classification as cls
 from build_test1 import transition_script, write_xml, EXCLUDE_PATTERNS, TEXT_EXCLUDE
 
 MOD_ID = "continuous-ages"
-MOD_VERSION = "0.9.0"  # the release version (docs/releasing.md); the zip name and build-info.json use it
+MOD_VERSION = "0.10.0"  # the release version (docs/releasing.md); the zip name and build-info.json use it
 OLD_MOD_IDS = ["continuous-ages-test1"]
 MOD_NAME = "Continuous Ages"
 # Plain text in the modinfo, not text keys: the Steam Workshop uploader shows the modinfo's Name and
@@ -68,17 +68,10 @@ RECOMMENDED SETTINGS
 - Start age: Antiquity.
 - AI civ selection at age transition: Mirroring (default), or Current Civilization Persistence.
 
-NEW IN 0.9.0
-- Units that the game removes at an age transition come back, for example a unique unit packed in a commander, or a unique commander such as Rome's Legatus. The mod records your units at the age end and makes the missing ones again, with their own type when your civilization can still have them. Single player only.
-- A unique commander that comes back gets its level and experience back. Its promotions are given again on your first turn of the new age; AI players choose theirs again.
-- Fixed: a packed unique unit of your old civilization (for example a Medjay) is no longer lost when your civilization changes. You do not need to unpack such units before the transition.
-- No more extra units at a transition from the unique units of an earlier-age DLC civilization, or (in single player) of a legacy civilization.
-- DLC content of every age is in every age, each part only with its DLC. For example, the Mausoleum at Halicarnassus can be built in the Exploration age, and the Battersea Power Station before the Modern age, after your Modern Breakthrough and Electricity's mastery.
-- Fixed: with the Gauls DLC, a civilization that mastered Iron Working in the Antiquity age lost the tech at the Exploration transition.
-- Fixed: the victory points of a tech or civic count once, in the age of that tech or civic. Up to 0.8.0 each age transition gave them again (for example Literacy's science points three times by the Modern age). A tech or civic that you complete in a later age gives no victory points, as in the base game.
-- Treasure fleets are made only in the Exploration age: the effects of other ages that make them (for example the Inca's Qhapaq Nan) now need the Exploration age. The build of the mod checks this; no test game could show it. The gold of the Pirate Republic's Haven for each Treasure resource counts in every age.
-- Games saved with 0.8.0: the unit record starts at the end of the current age, and the changes to victory points and treasure fleets at the next age transition.
-- Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.8.0).
+NEW IN 0.10.0
+- Fixed: a civilization in the Exploration age can train Fleet Commanders (after Astronomy) while the world is still in the Antiquity age. Up to 0.9.0 the game's Antiquity data locked the unit.
+- Games saved with 0.9.0: the fix applies when the game loads.
+- Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.9.0).
 
 STATUS
 Playable, in testing. Full AI games play through all three ages at all four game speeds in automated tests. Human play through has had less testing. Please report problems.
