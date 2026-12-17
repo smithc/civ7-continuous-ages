@@ -63,7 +63,9 @@ A run fails on:
 
 - crashes, database errors or script errors;
 - leaks: a civ that starts, buys or holds content (including units from a transition) of an age it
-  has not entered, or has techs or civics of such an age;
+  has not entered, or has techs or civics of such an age. One open hole is listed as a known limit, not a leak:
+  a legacy civ's unique item after the civ completed the Antiquity Syncretism again in a later world
+  ([Legacy civ building](investigations.md#legacy-civ-building));
 - lost or duplicate military units by class at a transition. With the unit inventory (0.9.0) no known limit absorbs
   a unit off by class;
 - the unit inventory (`INVENTORY FAIL`): a player with no age-end record (`INVREC`), a load that did not use a written

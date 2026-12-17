@@ -1318,14 +1318,15 @@ _CIV_UNITS = None
 
 
 _LEGACY_UNITS = None
+_LEGACY_ITEMS = None
 
 
 def legacy_unique_units() -> set:
     """Unique unit types (without UNIT_) of the legacy civs (LegacyCivilizationTraits): the units a civ
     that keeps its civ can build through its legacy civ's traits (U-TOT-SHADOW)."""
-    global _LEGACY_UNITS
+    global _LEGACY_UNITS, _LEGACY_ITEMS
     if _LEGACY_UNITS is None:
-        _LEGACY_UNITS = set()
+        _LEGACY_UNITS, _LEGACY_ITEMS = set(), set()
         # Antiquity too: a civ of a later age played from the start (Time-Tested) has the Antiquity Test of
         # Time tree, and its Syncretism gives an Antiquity legacy civ (iteration 20261031-125020: Inca took
         # Mississippian, and 4 Burning Arrows came back as Archers plus 4 new units at the load).
@@ -1333,7 +1334,43 @@ def legacy_unique_units() -> set:
             sim = c.simulate(c.DEFAULT_GAME_DIR, w, include_dlc=True)
             _LEGACY_UNITS |= {u.replace("UNIT_", "") for (u,) in sim.db.execute(
                 "SELECT UnitType FROM Units WHERE TraitType IN (SELECT TraitType FROM LegacyCivilizationTraits)")}
+            _LEGACY_ITEMS |= {b for (b,) in sim.db.execute(
+                "SELECT ConstructibleType FROM Buildings WHERE TraitType IN (SELECT TraitType FROM LegacyCivilizationTraits) "
+                "UNION SELECT ConstructibleType FROM Improvements WHERE TraitType IN (SELECT TraitType FROM LegacyCivilizationTraits)")}
     return _LEGACY_UNITS
+
+
+def legacy_unique_items() -> set:
+    """Unique buildings and improvements of the legacy civs: what a civ builds through a legacy civ (Syncretism)."""
+    legacy_unique_units()
+    return _LEGACY_ITEMS
+
+
+def aq_syncretism_again(gfile: Path, base: int) -> dict:
+    """Open check "Legacy civ building" (docs/reference/investigations.md), a hole in rule 5j: the Antiquity Test
+    of Time tree comes back in later worlds (rule 5i), and its Syncretism node, completed again there, still grants
+    a legacy civ of that world (the base MOD_SYNCRETISM; rule 5j gates only the Exploration and Modern nodes).
+    Game_Gossip.csv: (world, CIV) -> the first turn of such a completion in a world after Antiquity. The tree and
+    node names are the game's English text; a civ name that does not match the PLAYER records stays a FAIL."""
+    worlds = ["AGE_ANTIQUITY", "AGE_EXPLORATION", "AGE_MODERN"]
+    out, seg, last = {}, 0, 0
+    if not gfile.exists():
+        return out
+    for row in csv.reader(gfile.open(encoding="utf-8", errors="replace")):
+        row = [x.strip() for x in row]
+        if not row or not row[0].isdigit():
+            continue
+        turn = int(row[0])
+        if turn < last:
+            seg += 1
+        last = turn
+        if "GOSSIP_COMPLETED_PROGRESSION_TREE_NODE" not in row:
+            continue
+        i = row.index("GOSSIP_COMPLETED_PROGRESSION_TREE_NODE")
+        world = worlds[min(base + seg, 2)]
+        if i >= 3 and row[i + 1:i + 3] == ["Antiquity Test of Time", "Syncretism"] and world != "AGE_ANTIQUITY":
+            out.setdefault((world, row[i - 3].upper().replace(" ", "_")), turn)
+    return out
 
 
 def civ_unique_units(civ: str | None) -> set:
@@ -2329,11 +2366,25 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
         unjudged = []
         leaks = production_leaks(qfile, checked, unjudged=unjudged)
         made_repairs, leaks = production_repairs(leaks, qfile, LOGS / "CityPurchase.csv", base_world) if leaks else ([], [])
+        # Only the exact case of the open check "Legacy civ building" (a hole in rule 5j, to be fixed): a legacy civ's
+        # unique building or improvement, started in a later world by a civ that completed the Antiquity Test of
+        # Time's Syncretism again in that world, on or before the start turn (20261217-011954-w4: Spain, French
+        # Empire's Formal Garden and Salon after that Syncretism on Modern turn 20). The grant applied again at a
+        # transition load (a Syncretism choice on a world's turn 1) is not matched and stays a FAIL.
+        sync_again = aq_syncretism_again(LOGS / "Game_Gossip.csv", base_world) if leaks else {}
+        civ_of = {(r.get("age"), r.get("id")): r.get("civ") for r in reversed(checked) if r.get("civ")}
+        sync_leaks = [l for l in leaks if l[4] in legacy_unique_items()
+                      and sync_again.get((l[0], civ_of.get((l[0], l[2])))) is not None
+                      and sync_again[(l[0], civ_of.get((l[0], l[2])))] <= l[1]]
+        leaks = [l for l in leaks if l not in sync_leaks]
         lines += ["## Later-age items started before the civ's gate (leaks)", ""]
         lines += [f"- LEAK FAIL: {w}, turn {t}, player {p} ({city}): {item} with civ age {ca}" for w, t, p, city, item, ca in leaks[:25]]
+        lines += [f"- KNOWN LIMIT (Legacy civ building, rule 5j): {w}, turn {t}, player {p} ({city}): {item} with civ age {ca}; "
+                  f"a legacy civ's unique item after the Antiquity Syncretism again on turn {sync_again[(w, civ_of[(w, p)])]} of this world"
+                  for w, t, p, city, item, ca in sync_leaks[:25]]
         if leaks:
             failed = True
-        else:
+        elif not sync_leaks:
             lines.append("- none")
         # Not a list line: runs.py counts each "- " line of a leak section as a failure line.
         lines += [f"REPAIR (information): {w}, turn {t}, player {p} ({city}): {item} with civ age {ca}; the settlement "

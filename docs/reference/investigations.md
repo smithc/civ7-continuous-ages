@@ -98,6 +98,24 @@ second needs the Modern tech Breakthrough. Which grant gave Siam, and why the ga
 (likely the first). Other cross-civ unique items in that run have the same route (Iceland's Thing for Rome, Chola's
 Kalam for Maurya). The test report's LEAK FAIL is rule 5j's proof, and it is right.
 
+**Cause found (2026-12-17, offline; not fixed in 0.10.0).** Rule 5j gates only the Exploration and Modern
+Syncretism nodes (`syncretism_modifiers()` in `build_mod.py` loops over `GATES`). The Antiquity Test of Time tree
+comes back in later worlds (rule 5i), and its Syncretism node still unlocks the base `MOD_SYNCRETISM`, which has no
+requirement. Two forms: the civ completes the node again in a later world, or the game applies the completed node
+again at a transition load (an AI choice on the world's turn 1). Third case, run 20261217-011954-w4 (seed 2002, the
+same in 014810-w2): Spain (civ age Exploration) completed the Antiquity Syncretism again on Modern turn 20
+(`Game_Gossip.csv`), the game chose infrastructure and then one of 2 civs (`RandCalls.csv`: "Syncretism infra civ
+choice"), and Spain started the French Empire's Formal Garden (turns 37, 93) and Salon (turn 70) before its Modern
+Breakthrough (turn 97). In a scan of the saved runs since rule 5j, 14 foreign unique starts came from the first form
+and 12 from the second. The other foreign unique starts were legal legacy-civ items (Syncretism in its own world,
+after the Breakthrough). Not explained: in the turn-36 save of that game, played as a human, the game refused both
+buildings to Spain.
+
+Planned fix: gate the Antiquity node too, with a copy of its modifier that requires the Antiquity world age. Until
+then, the leak check reports the first form as `KNOWN LIMIT (Legacy civ building, rule 5j)`: a legacy civ's unique
+item, started by a civ after it completed the Antiquity Syncretism again in that world. The second form stays a
+LEAK FAIL.
+
 ## Race triumph set
 
 **The Race triumph set and rule 2l's tags.** In the default triumph set, a project whose triumph has one winner is

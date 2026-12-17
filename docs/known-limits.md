@@ -102,7 +102,7 @@ version before.
 | [Settlement cap](reference/investigations.md#settlement-cap) | The cap rises again at each transition (U-CAP-AGAIN). Open: other sources than the tech and civic unlocks. |
 | [Mastery values](reference/investigations.md#mastery-values) | Rule 2n: some modifier values and the civ-tree rows are not tested in a game. |
 | [AI after debug grants](reference/investigations.md#ai-after-debug-grants) | A crash when the AI plays a civ with many granted nodes, in a test setup only. The cause is not known. |
-| [Legacy civ building](reference/investigations.md#legacy-civ-building) | A legacy civ's unique building or improvement can appear before the civ's Breakthrough (two test games, 2026-11-07 and 2026-12-06): a hole in rule 5j, not fixed in 0.9.0. |
+| [Legacy civ building](reference/investigations.md#legacy-civ-building) | A civ that keeps its civ can get a second legacy civ in a later world, with its unique buildings, before its Breakthrough: the Antiquity Syncretism is not gated (a hole in rule 5j). Cause found; not fixed in 0.10.0. |
 | [Race triumph set](reference/investigations.md#race-triumph-set) | A shared requirement set can give a race triumph at world start. Not tested with a Race on. |
 | [AI triumphs](reference/investigations.md#ai-triumphs) | The scenarios test slot 0. No AI completed a project early in the game that was checked. |
 | [Military resource balance](reference/investigations.md#military-resource-balance) | Kept Iron and Salt keep their combat and production effects in later worlds. The effect on balance is not measured. |

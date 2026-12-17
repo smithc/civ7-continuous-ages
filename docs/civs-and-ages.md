@@ -86,12 +86,13 @@ Breakthrough: it avoids the half swap.
 The Test of Time civic **Syncretism** lets the civ adopt a "legacy" civ of the new age, with its
 traits (for example Rome takes the Norman traits), as in the base game. It can then build that
 civ's unique units, buildings and improvements. A legacy civ is civ content, so the mod gives it
-only when the civ also has the Breakthrough tech of that age. Syncretism works only in its own world
-age: the old Test of Time tree stays in later worlds, but its Syncretism does not give a second
-legacy civ there. So a civ gets at most one legacy civ per age, as in the base game. Up to version
-0.2.1 the Test of Time tree was locked, so no civ got a legacy civ. Open check: in two test games an AI
-civ built a legacy civ's unique item before its Breakthrough, so the gate has a hole that is not fixed
-in 0.9.0 ([Legacy civ building](reference/investigations.md#legacy-civ-building)).
+only when the civ also has the Breakthrough tech of that age. The Exploration and Modern Syncretism
+work only in their own world age: the old Test of Time tree stays in later worlds, but its Syncretism
+does not give a second legacy civ there. Up to version 0.2.1 the Test of Time tree was locked, so no
+civ got a legacy civ. Known hole, not fixed in 0.10.0: the Antiquity Syncretism is not gated. A
+civ that completes it again in a later world, or has it applied again at a transition, can get a
+second legacy civ of that world before its Breakthrough
+([Legacy civ building](reference/investigations.md#legacy-civ-building)).
 Up to version 0.8.0 the mod could give the civ extra units for its legacy unique units at the next
 load (U-TOT-SHADOW). Since 0.9.0 the unit inventory makes only the units that are missing (single player).
 
