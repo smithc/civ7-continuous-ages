@@ -77,8 +77,9 @@ For what a player sees, read [Mechanics](../mechanics.md).
   the unit already has, logs one that the game refuses with the game's reasons (for example no point left because the
   player spent them first), and clears the slot (`CMDPROMO` records). It waits until the game's interface has started
   (version 0.10.0): before that the game refused every request with no reason, and up to 0.9.0 the slot was then
-  cleared and the promotions lost (20261216-150406-w1, a call 1 s before the startup). A request refused with no reason
-  also keeps the slot for the next local turn. An AI player spends the restored points itself.
+  cleared and the promotions lost (20261216-150406-w1: the scenario's own call, 1 s before the startup; no run shows
+  the game's turn call that early, so this is a defensive change). A request refused with no reason also keeps the
+  slot for the next local turn, at most 3 times in a session (`keptTimes`; `tries` gives the startup wait). An AI player spends the restored points itself.
   Proof: `commander_promos.js` (20261207-022947-w1).
 - **Single player only.** The UI writes the inventory: a direct change of the game state that, in multiplayer, each
   client would make on its own. A gameplay script cannot write it instead: in a probe game the game did not run a

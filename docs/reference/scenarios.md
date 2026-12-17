@@ -49,15 +49,17 @@ started; an import of the same URL comes from the module cache, so each call has
 in `UI.log` about 5 ms after the call.
 
 `live.py all --part K/N` runs part K of N of the list. An entry weighs 1 per phase; the entries of one build stay
-together in pieces of at most half a part, so each part installs few builds. The regression set runs the list as three
+together in pieces of at most half a part, so each part installs few builds. An entry with `"after": "<file>"` reads
+what that entry made (a save): it stays in that entry's piece, and it runs only after that entry's PASS in the same
+list, else it is NOT RUN. The Run column of the summary names this worker's own runs. The regression set runs the list as three
 parts at once (`live1` to `live3`). A normal game (`--manual`) still uses the port.
 
 Proof: the list in 3 parts at once on workers 1 to 3 (set 20261216-162509): 64 of 66 entries passed; the 2 others are
 the control-build entries of `overbuild.js` and `overbuild_transition.js`, which report FAIL on the port too (see
 their sections). The 4 entries of the load suite did not run there (the parameter went into the suite's first test,
 `LoadGame`); after the fix they passed (20261216-171317-w1, 171345-w1, 171639-w1, 172142-w1). The scenarios took about
-8% longer each than alone on the port (83 against 77 minutes for 65 entries), and the list took about 35 minutes
-instead of about 90.
+8% longer each than alone on the port (83 against 77 minutes for 65 entries), and the list took 43 minutes
+without the 4 load entries (the set's record), instead of about 90.
 
 **`caLive.advance` observes no player** (since 2026-12-16), as the autoplay suites do (`ObserveAs=NONE`). With the
 camera on slot 0, the game draws and animates slot 0's view while the AI plays its turns. Measured in one live game on
@@ -473,7 +475,7 @@ Rules 2l and 2k in one game of 4 phases on a short-age build (`--age-points 8`),
 
 **Setup.** the save of the run before
 
-Rule 2l's record in a **new game process**: the suite `ContinuousAgesLiveLoad.json` loads the save `CA_TAGTEST_EX` (base `LoadGame` test, then CALive). The Exploration world (control); the Exploration science triumph from the tags; the 4 tags and Trans-Oceanic Flight's tag are there, and none of these projects can be started; the final project Break the Sound Barrier stays blocked. Passed in 20261107-182823-w1 (6 checks; earlier forms 20261107-173849-w1, 175233-w1). Run it after `project_achievements.js` with the same build (the next entry in `scenarios.json`).
+Rule 2l's record in a **new game process**: the suite `ContinuousAgesLiveLoad.json` loads the save `CA_TAGTEST_EX` (base `LoadGame` test, then CALive). The Exploration world (control); the Exploration science triumph from the tags; the 4 tags and Trans-Oceanic Flight's tag are there, and none of these projects can be started; the final project Break the Sound Barrier stays blocked. Passed in 20261107-182823-w1 (6 checks; earlier forms 20261107-173849-w1, 175233-w1). Run it after `project_achievements.js` with the same build (the next entry in `scenarios.json`, with `"after"`: `live.py all` runs it only after that entry's PASS in the same list, so it cannot load an older save).
 
 ## update_040.js
 
@@ -561,7 +563,7 @@ Rule 2q in a game **updated from 0.9.0** (suite `ContinuousAgesLiveLoad.json`, s
 
 **Setup.** Tonga; the checks build, and `--control`
 
-Not in the list. Slot 0 gets Sailing and buys its Kalia with gold, on turn 3 and turn 6. The capital can train the Kalia, but the purchase is refused with "No suitable location to spawn this Unit.", with both coast plots next to the city free and slot 0's. The same on the mod (20261215-175845-w1) and on the base game (`--control`, 180056-w1): the refusal is the base game's, not the mod's. AI civs bought ships in the 0.9.0 test games (for example 31 Galleys and 97 Fleet Commanders in the runs of 2026-12-06 and 07). `CAExpect=refused` expects the refusal.
+Not in the list. Slot 0 gets Sailing and buys its Kalia with gold, on turn 3 and turn 6. The capital can train the Kalia, but the purchase is refused with "No suitable location to spawn this Unit.", with both coast plots next to the city free and slot 0's. The same on the mod (20261215-175845-w1) and on the base game (`--control`, 180056-w1): the refusal is the base game's, not the mod's. AI civs bought ships in the 0.9.0 test games (for example 31 Galleys and 97 Fleet Commanders in the runs of 2026-12-06 and 07). `CAExpect=refused` expects the refusal (not run yet: both runs above are the default form, which reports FAIL on the refusal).
 
 ## make_save_090.js
 

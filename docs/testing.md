@@ -88,7 +88,7 @@ control.
 4. **Prefer a scenario to waiting for the AI.** If a rule can be shown only when the AI happens to do
    something, it is not covered. Set the situation up.
 5. **Before a release**: the offline build, then the release set, `python regression.py run --workers 6`
-   (in `generator/`): `live.py all`, the release suites in [Development](development.md#automated-tests)
+   (in `generator/`): the live list in three parts at once (`live1` to `live3`), the release suites in [Development](development.md#automated-tests)
    (with `ContinuousAgesDefault.json` on several seeds), and the save compatibility test, on parallel game
    workers ([Parallel games](development.md#parallel-games)).
 
