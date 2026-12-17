@@ -54,7 +54,7 @@ engine.on("PlayerTurnActivated", () => { caHang.lastTurnEvent = performance.now(
 // world transition, a load) does not run a command again that the earlier page started.
 const CA_RPC_DIR = "fs://game/continuous-ages/rpc/";
 const CA_RPC_PART = 350;
-const caRpc = { busy: false, announced: false };
+const caRpc = { busy: false, announced: false, running: false }; // running: a command's code runs now
 const caRpcRead = (url) => new Promise((resolve) => {
   const r = new XMLHttpRequest();
   r.onload = () => resolve(r.status == 200 || (r.status == 0 && r.responseText) ? r.responseText : null);
@@ -81,6 +81,7 @@ setInterval(async () => {
       }
       caRpcSend({ start: Number(cmd.id) }); // a page record after this and no result: the page changed during the call
       let out;
+      caRpc.running = true;
       try {
         const m = await import(`${CA_RPC_DIR}${cmd.file}`);
         out = { ok: true, value: await m.default() };
@@ -99,6 +100,7 @@ setInterval(async () => {
   } catch (e) {
     caRpcSend({ pollError: String(e) });
   }
+  caRpc.running = false;
   caRpc.busy = false;
 }, 200);
 setInterval(() => {
@@ -300,7 +302,21 @@ class AutomationTestCAPlayAges extends AutomationBasePlayGame {
     // The mod's civ choice (ui/ca-civ-age.js) before the transition starts.
     if (globalThis.caTransitionCivs) globalThis.caTransitionCivs("automation");
     else console.warn("[CA-CHECK][ERROR] caTransitionCivs is not loaded");
-    engine.call("transitionToNextAge");
+    // File channel: a command that runs now (a scenario phase that ended the age's last turn) sends its result first,
+    // up to 15 s. The transition loads a new page, and the result was lost (set 20261217-001127, dlc_node_depth.js
+    // 20261217-003656-w4: the age ended during the phase's last turn end, and the transition started at once).
+    if (!caRpc.running) {
+      engine.call("transitionToNextAge");
+      return;
+    }
+    const t0 = Date.now();
+    console.warn(`[CA-RPC] ${JSON.stringify({ transitionWait: true })}`);
+    const poll = setInterval(() => {
+      if (caRpc.running && Date.now() - t0 < 15000) return;
+      clearInterval(poll);
+      console.warn(`[CA-RPC] ${JSON.stringify({ transitionWaitMs: Date.now() - t0 })}`);
+      engine.call("transitionToNextAge");
+    }, 100);
   }
   logAgeEnd(age, player) {
     let techs = 0, civics = 0;
