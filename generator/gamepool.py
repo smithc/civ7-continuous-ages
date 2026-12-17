@@ -696,6 +696,44 @@ def keep_priority(pid: int, name: str = WORKER_PRIORITY) -> bool:
         k.CloseHandle(h)
 
 
+def hold_priority_job(pid: int, name: str = WORKER_PRIORITY) -> str:
+    """Puts a game process into a new Windows job object with a priority-class limit, as run_autoplay.ps1 does for an
+    autoplay game: Windows then keeps the game at this class and ignores the game's own changes (keep_priority, a
+    check now and then, holds it only part of the time). The job has no kill-on-close: it stays with the game after this
+    process ends (live.py start ends before the game). Returns "" or the error (then only keep_priority holds it)."""
+    import ctypes
+    from ctypes import wintypes
+
+    class Basic(ctypes.Structure):  # JOBOBJECT_BASIC_LIMIT_INFORMATION
+        _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                    ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                    ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                    ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD), ("SchedulingClass", wintypes.DWORD)]
+    k = ctypes.WinDLL("kernel32", use_last_error=True)
+    k.CreateJobObjectW.restype = wintypes.HANDLE
+    k.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+    k.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+    k.OpenProcess.restype = wintypes.HANDLE
+    k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    k.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+    k.CloseHandle.argtypes = [wintypes.HANDLE]
+    job = k.CreateJobObjectW(None, None)
+    if not job:
+        return f"CreateJobObject error {ctypes.get_last_error()}"
+    info = Basic(LimitFlags=0x20, PriorityClass=_PRIORITY_CLASS[name])  # JOB_OBJECT_LIMIT_PRIORITY_CLASS
+    if not k.SetInformationJobObject(job, 2, ctypes.byref(info), ctypes.sizeof(info)):  # JobObjectBasicLimitInformation
+        return f"SetInformationJobObject error {ctypes.get_last_error()}"
+    h = k.OpenProcess(0x0100 | 0x0001, False, int(pid))  # PROCESS_SET_QUOTA | PROCESS_TERMINATE
+    if not h:
+        return f"OpenProcess error {ctypes.get_last_error()}"
+    try:
+        if not k.AssignProcessToJobObject(job, h):
+            return f"AssignProcessToJobObject error {ctypes.get_last_error()}"
+    finally:
+        k.CloseHandle(h)
+    return ""  # the job handle stays open until this process ends; the job lives on with the game
+
+
 def close_reporters(parent_pid: int) -> list[int]:
     """Closes the crash reporter that one game started (FiraxisCrashReporter.exe stays after the game exits, also
     without a crash; the crash is already saved in the dumps folder). Other games' reporters stay."""

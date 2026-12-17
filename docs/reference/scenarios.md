@@ -25,6 +25,44 @@ that line is not in `UI.log` 120 seconds after `live.py` sent the phase (`PHASE_
 the phase: the phase stops with "the game did not start the code", not after the scenario's timeout of 20 to 30 minutes.
 A slow phase that did start runs to its timeout as before.
 
+**The file channel** (`live.py --worker N --mailbox`, since 2026-12-16). Only one game can have port 9444, so on the
+port only one live game runs at a time. With `--mailbox`, the worker's game runs without the UI debugger
+(`UIDebugger 0`, as an autoplay worker), and `live.py` sends each call through files in the worker's own Mods folder:
+
+- `live.py` writes the call as a module `rpc/cmd-<id>.js` (`export default async function`), then `rpc/cmd.json` with
+  its id and file name.
+- The automation test (`checks/ca-automation.js`, "File channel"; suite parameter `CAMailbox=1`, which `live.py` puts
+  into each `CALive` test) reads `cmd.json` every 200 ms on each page, imports the module, runs it, and writes the
+  result to `UI.log` as `[CA-RPC]` lines of at most 350 characters of the result text (the game cuts longer lines).
+- The id of the started call is kept in the test's parameters (`CAMailboxStarted`), so a new page (a world transition,
+  a load) does not run a call again. A new page's `[CA-RPC] {"page": ...}` record after a call's start, with no result,
+  ends the call with an error, as a closed connection does on the port.
+
+Facts from a probe on worker 1 (2026-12-16): the game reads a mod file that was written or changed after the game
+started; an import of the same URL comes from the module cache, so each call has its own file; a `console.warn` line is
+in `UI.log` about 5 ms after the call.
+
+`live.py all --part K/N` runs part K of N of the list. An entry weighs 1 per phase; the entries of one build stay
+together in pieces of at most half a part, so each part installs few builds. The regression set runs the list as three
+parts at once (`live1` to `live3`). A normal game (`--manual`) still uses the port.
+
+Proof: the list in 3 parts at once on workers 1 to 3 (set 20261216-162509): 64 of 66 entries passed; the 2 others are
+the control-build entries of `overbuild.js` and `overbuild_transition.js`, which report FAIL on the port too (see
+their sections). The 4 entries of the load suite did not run there (the parameter went into the suite's first test,
+`LoadGame`); after the fix they passed (20261216-171317-w1, 171345-w1, 171639-w1, 172142-w1). The scenarios took about
+8% longer each than alone on the port (83 against 77 minutes for 65 entries), and the list took about 35 minutes
+instead of about 90.
+
+**`caLive.advance` observes no player** (since 2026-12-16), as the autoplay suites do (`ObserveAs=NONE`). With the
+camera on slot 0, the game draws and animates slot 0's view while the AI plays its turns. Measured in one live game on
+worker 1 (2026-12-16, Antiquity turns 3 to 23, by turns): 5 turns took 10.6 and 12.6 s observing slot 0, and 5.4 and 5.7
+s observing no player, at the same CPU use (about 8 cores). In the same game, a minimized window neither lowered the
+game's CPU use (8.3 cores while the script waited, against 8.8) nor made the human's turn ends faster, so `live.py`
+does not minimize it. `CALiveObserve=0` (a suite parameter) or `caLive.observeAs = 0` (in a
+scenario) gives the earlier behavior. A worker's live game is held at Normal priority by a Windows job object, as an
+autoplay game is (`gamepool.hold_priority_job`); before, a check every 2 s held it only part of the time, and in set
+20261216-135323 the live game ran at BelowNormal.
+
 Facts that a scenario must respect (live tests of 2026-11-07, worker 1; game 1.5.1 facts of 2026-11-10, worker 4;
 modifier facts of 2026-11-11, worker 1):
 

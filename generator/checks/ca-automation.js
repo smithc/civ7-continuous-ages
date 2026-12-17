@@ -42,6 +42,65 @@ engine.on("TurnBegin", (data) => {
   }
 });
 engine.on("PlayerTurnActivated", () => { caHang.lastTurnEvent = performance.now(); });
+
+// File channel (live.py --mailbox; suite parameter CAMailbox=1): live.py drives the game without the UI debugger port
+// 9444, which only one game can have, so several live games can run at once (each worker has its own Mods folder and
+// UI.log). live.py writes a command module rpc/cmd-<id>.js into the mod folder and then rpc/cmd.json ({id, file}); this
+// poll (on each page: the game and the shell) reads cmd.json, imports the module (export default async function), runs
+// it, and writes the result ({ok, value} or {ok: false, error}) to UI.log as [CA-RPC] lines of at most 350 characters of
+// the result text (the game cuts longer log lines). The game reads a file that live.py wrote or changed after the start;
+// an import of the same URL comes from the module cache, so each command has its own file (probe on worker 1,
+// 2026-12-16). The id of the started command is kept in the test's parameters (CAMailboxStarted), so a new page (a
+// world transition, a load) does not run a command again that the earlier page started.
+const CA_RPC_DIR = "fs://game/continuous-ages/rpc/";
+const CA_RPC_PART = 350;
+const caRpc = { busy: false, announced: false };
+const caRpcRead = (url) => new Promise((resolve) => {
+  const r = new XMLHttpRequest();
+  r.onload = () => resolve(r.status == 200 || (r.status == 0 && r.responseText) ? r.responseText : null);
+  r.onerror = () => resolve(null);
+  try { r.open("GET", url); r.send(); } catch (e) { resolve(null); }
+});
+const caRpcSend = (record) => console.warn(`[CA-RPC] ${JSON.stringify(record)}`);
+setInterval(async () => {
+  if (caRpc.busy || Number(caHangParam("CAMailbox", 0)) !== 1) return;
+  caRpc.busy = true;
+  try {
+    if (!caRpc.announced) {
+      caRpc.announced = true;
+      caRpcSend({ page: UI.isInShell() ? "shell" : "game" });
+    }
+    const raw = await caRpcRead(`${CA_RPC_DIR}cmd.json`);
+    const cmd = raw ? JSON.parse(raw) : null;
+    if (cmd && Number(cmd.id) > Math.max(caRpc.last ?? 0, Number(caHangParam("CAMailboxStarted", 0)))) {
+      caRpc.last = Number(cmd.id);
+      try {
+        Automation.setParameter("CurrentTest", "CAMailboxStarted", Number(cmd.id));
+      } catch (e) {
+        caRpcSend({ pollError: `CAMailboxStarted not kept: ${e}` });
+      }
+      caRpcSend({ start: Number(cmd.id) }); // a page record after this and no result: the page changed during the call
+      let out;
+      try {
+        const m = await import(`${CA_RPC_DIR}${cmd.file}`);
+        out = { ok: true, value: await m.default() };
+      } catch (e) {
+        out = { ok: false, error: String(e?.stack ?? e) };
+      }
+      let text;
+      try {
+        text = JSON.stringify(out) ?? JSON.stringify({ ok: true });
+      } catch (e) {
+        text = JSON.stringify({ ok: false, error: `the result is not JSON: ${e}` });
+      }
+      const n = Math.max(1, Math.ceil(text.length / CA_RPC_PART));
+      for (let i = 0; i < n; i++) caRpcSend({ id: Number(cmd.id), i, n, d: text.slice(i * CA_RPC_PART, (i + 1) * CA_RPC_PART) });
+    }
+  } catch (e) {
+    caRpcSend({ pollError: String(e) });
+  }
+  caRpc.busy = false;
+}, 200);
 setInterval(() => {
   if (Number(caHangParam("CAHangWatch", 1)) === 0) return;
   const limit = Number(caHangParam("CAHangWatchMs", 20000));

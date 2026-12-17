@@ -42,22 +42,39 @@
     },
     // The AI plays slot 0 for about n turns (Autoplay), then gives it back. Autoplay's turn count is not exact
     // (live test: 1 turn from turn 1 played none, 2 from turn 1 reached turn 3, and the turn can move once more
-    // after it ends), so this resolves when slot 0's turn is active and the turn has stayed the same for 2 s.
+    // after it ends), so this resolves when slot 0's turn is active and the turn has stayed the same for 1 s.
+    // The autoplay observes no player (as the autoplay suites, ObserveAs=NONE): with the camera on slot 0 the game draws
+    // and animates slot 0's view, and the human-slot suite (--observe 0) plays about 4 times slower per turn
+    // (regression.py, item "human"). Suite parameter CALiveObserve=0: observe slot 0, as before 2026-12-16.
     async advance(n = 1) {
       const done = onceEvent("AutoplayEnded");
       Autoplay.setTurns(n);
       Autoplay.setReturnAsPlayer(0);
-      Autoplay.setObserveAsPlayer(0);
+      Autoplay.setObserveAsPlayer(caLive.observer());
       Autoplay.setActive(true);
       await done;
-      let turn = -1;
-      for (let i = 0; i < 120; i++) {
-        await sleep(1000);
+      let turn = -1, since = 0;
+      for (let i = 0; i < 480; i++) {
+        await sleep(250);
         const active = Players.get(localId())?.isTurnActive && !Autoplay.isActive;
-        if (active && Game.turn === turn) break;
-        turn = active ? Game.turn : -1;
+        if (!active || Game.turn !== turn) {
+          turn = active ? Game.turn : -1;
+          since = Date.now();
+        } else if (Date.now() - since >= 1000) break;
       }
       return Game.turn;
+    },
+    // The player that advance() observes: PlayerIds.NO_PLAYER, or slot 0 with the suite parameter CALiveObserve=0 (or
+    // caLive.observeAs = 0 in a scenario or a normal game, before the call).
+    observeAs: null,
+    observer() {
+      let v = caLive.observeAs;
+      try {
+        v ??= Automation.getParameter("CurrentTest", "CALiveObserve");
+      } catch (e) {
+        v = null;
+      }
+      return v === null || v === undefined || v === "NONE" ? PlayerIds.NO_PLAYER : Number(v);
     },
     // Ends slot 0's turn without the AI (it works with open turn blockers). Right after autoplay the game can ignore
     // the request (live test: the turn stayed the same), so it is sent again while the turn has not ended. Resolves

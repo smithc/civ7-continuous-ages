@@ -78,9 +78,11 @@ the repo:
 ### Limits
 
 - **Port 9444** (the UI debugger that `live.py` drives) has room for one game: the first game that
-  starts gets it, and the others run without it. Autoplay workers set `UIDebugger 0`; a live worker sets
+  starts gets it, and the others run without it. Autoplay workers set `UIDebugger 0`; a live worker on the port sets
   `UIDebugger 1`, and `live.py` refuses to start, and stops waiting, when another process holds the port.
-  So only one live game runs at a time (`regression.py` keeps one live item at most).
+  So only one live game on the port runs at a time. The file channel (`live.py --worker N --mailbox`, since
+  2026-12-16; [Scenarios](scenarios.md#how-live-tests-work)) needs no port: its games set `UIDebugger 0`, and several
+  run at once. The regression set runs the live list so, in three parts.
 - **Runs without `--worker`** start the game through Steam, which starts no second game; they refuse to
   start while any game runs, also a worker's. Do not start workers during such a run either: its runner
   follows the first game process that it finds.

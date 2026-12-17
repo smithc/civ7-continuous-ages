@@ -26,8 +26,9 @@ Workers (gamepool.py): each item runs as "iterate.py --worker K" (or "live.py --
 Mods, Logs and Saves, and its own build. The real user folders and the installed mod do not change. A worker
 starts the game from its executable; the Steam client must run. Before a set starts, it checks that each worker
 gets its own Saves folder (a Windows setting outside the repo: "python gamepool.py check"; docs/development.md,
-Parallel games). The longest items start first. "live" (live.py all) needs port 9444, so at most one live item
-runs at a time. "saves" is the save compatibility test (docs/releasing.md): "saves:play" plays the previous
+Parallel games). The longest items start first. "live1" to "live3" are the parts of the live scenario list (live.py
+--mailbox all --part K/3; "--only live" names all three): the file channel needs no port 9444, so they run at once. An
+item that needs the port (Job.live) still runs one at a time. "saves" is the save compatibility test (docs/releasing.md): "saves:play" plays the previous
 release (--prev, default: the newest v* tag that is not HEAD) from a git worktree in a worker, and keeps 5 of
 its autosaves as CA_<TAG>_<world>_<turn>.Civ7Save in the real Saves folder; then "saves:<world>_<turn>" loads
 each one with the current build for 20 turns. Saves kept by an earlier set are used again (--fresh-saves plays
@@ -100,13 +101,17 @@ ITEMS = [
      "game speed Epic"),
     ("marathon", "iterate.py --suite ContinuousAgesTransitionMarathon.json --no-fast-test --observe NONE --turns 1500 --timeout 240 --expect-transitions 3", 31,
      "game speed Marathon"),
-    # live: 35 minutes for 20 scenarios in set 20261110-132232 (it started last and ended last); 25 scenarios since rule
-    # 2n (2026-11-11: 64 minutes next to 5 other games in set 20261111-151045); 39 entries since rule 6d (2026-12-03;
-    # an estimate from about 2.5 minutes per entry). The time decides the start order (longest first), so it must be current.
-    ("live", "live.py all", 100, "all live scenarios (scenarios/scenarios.json), one game each, in one worker"),
+    # live<k>: the live scenarios (scenarios/scenarios.json), one game each, in LIVE_PARTS parts (live.py --part K/N) on
+    # the file channel (live.py --mailbox): no part needs port 9444, so the parts run at once. Until 2026-12-16 one item
+    # ran the whole list on the port: 70 entries, about 85 minutes alone and 100 or more in a 6-worker set (set
+    # 20261216-135323: about 4.3 minutes per entry, with the live game at BelowNormal priority). The minutes of a part are
+    # an estimate (not yet measured): the time decides the start order (longest first), so it must be current.
+    *[(f"live{k}", f"live.py --mailbox all --part {k}/3", 30,
+       f"live scenarios, part {k} of 3 (file channel: the parts run at once, each in its own worker)") for k in (1, 2, 3)],
     ("saves", "(save compatibility: play --prev in a worker, keep 5 autosaves, load each with this build)", 25,
      "saves of the previous release load and play 20 turns"),
 ]
+LIVE_ALIAS = [f"live{k}" for k in (1, 2, 3)]  # --only live / --skip live: all parts
 SAVE_POINTS = ["00_0100", "00_0135", "01_0060", "01_0135", "02_0060"]  # AutoSave_<world 00/01/02>_<turn>
 SAVE_PLAY_MINUTES, SAVE_LOAD_MINUTES = 15, 4
 # The load suite loads the save named by its first test's SaveName (default CA_COMPAT); --set names the kept save.
@@ -124,7 +129,7 @@ RESULT = re.compile(r"^(PASS|FAIL|\d+ FAIL): (.+)$")
 # human slot (--observe 0) played about as fast in each set as alone (44 to 51 minutes in the five sets, 45 alone):
 # they get no factor. (2026-11-11)
 SLOWDOWN_6 = 1.7
-NO_SLOWDOWN = {"live", "human"}
+NO_SLOWDOWN = {"human"}  # the live parts (since 2026-12-16) get the factor: their minutes are for one game alone
 
 
 def now() -> str:
@@ -188,9 +193,7 @@ def jobs_for(keys: list[str], prev: str | None, fresh: bool, dry: bool) -> tuple
     jobs, notes = [], []
     for key in keys:
         cmd, minutes = items[key]
-        if key == "live":
-            jobs.append(Job(key, "live.py", cmd.split()[1:], minutes, live=True))
-        elif key == "saves":
+        if key == "saves":
             if not prev:
                 notes.append(f"-- {now()} [saves] COULD NOT RUN: no earlier v* tag")
                 continue
@@ -662,7 +665,7 @@ def main() -> int:
               f"{slowdown(max(1, min(a.workers, len(jobs)))):.2f} (games that run together are slower: {SLOWDOWN_6} with 6, from the sets of "
               f"10 and 11 November 2026; 1.0 with 1; linear for other counts, not measured), except "
               f"{' and '.join(sorted(NO_SLOWDOWN))} (their typical minutes match their minutes in a set); the longest "
-              f"first, one live item at a time.\nResults: {REG}\\<stamp>.txt")
+              f"first.\nResults: {REG}\\<stamp>.txt")
         return 0
     if a.cmd == "status":
         return status(a.results)
@@ -686,8 +689,10 @@ def main() -> int:
             print(f"Every item in {src.name} passed. Nothing to run again.")
             return 0
     else:
-        keys = a.only.split(",") if a.only else keys_all
-        keys = [k for k in keys if not a.skip or k not in a.skip.split(",")]
+        def expand(text: str) -> list[str]:  # "live" names all parts of the live list
+            return [x for k in text.split(",") for x in (LIVE_ALIAS if k == "live" else [k])]
+        keys = expand(a.only) if a.only else keys_all
+        keys = [k for k in keys if not a.skip or k not in expand(a.skip)]
     bad = [k for k in keys if k not in keys_all]
     if bad:
         ap.error(f"unknown item(s) {bad}; see --list")

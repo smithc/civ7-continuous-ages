@@ -31,6 +31,10 @@ LOADED: the game turned the mod off; then "live.py wait" stops at once with exit
                                                  run at the same time. Port 9444 has room for one game: only one live
                                                  game at a time, and live.py refuses to start while another process
                                                  holds the port (autoplay workers have UIDebugger 0).
+  python live.py --worker N --mailbox <command> ...   the file channel instead of the port (rpc_evaluate): the game
+                                                 runs with UIDebugger 0, so live games in several workers run at once.
+                                                 "--mailbox start" keeps it for wait, eval and quit of that game.
+  python live.py --worker N --mailbox all --part K/N   part K of N of the list (part_of), one part per worker
   python live.py --worker N --dlc-off gaul <command> ...   the same with one DLC off in that worker only
                                                  (gamepool.dlc_off); quit turns it on again
 """
@@ -77,6 +81,12 @@ DLC_OFF: list[str] = []
 # 30 minutes). On 2026-12-07 the inspector did not take a message of one size (see WebSocket.send), and 5 runs of
 # dlc_units_transition.js waited 20.5 minutes each with no check written.
 PHASE_START_SECONDS = 120
+# --mailbox (with --worker N, before the command): the file channel instead of port 9444 (rpc_evaluate). The worker's
+# game then runs with UIDebugger 0, so several live games can run at once. Set by main().
+MAILBOX = False
+RPC_DIR = MOD_DIR / "rpc"  # the commands of the file channel (in the worker's own Mods folder)
+RPC_EPOCH = 1767225600  # 2026-01-01: command ids are tenths of a second since then (a test parameter holds an int32)
+_rpc_last = 0
 
 
 def source_line() -> str:
@@ -198,6 +208,8 @@ def evaluate(expression: str, timeout: float = 60, is_async: bool = False, start
     scenario phase): the function first writes "[LIVE] phase start <mark>" to UI.log; without that line after
     PHASE_START_SECONDS, a TimeoutError says that the game did not start the code."""
     line = f"[LIVE] phase start {start_mark}" if start_mark and is_async else None
+    if MAILBOX:
+        return rpc_evaluate(expression, timeout, is_async, line)
     if is_async:
         first = f"console.warn({json.dumps(line)});\n" if line else ""
         expression = f"(async () => {{\n{first}{expression}\n}})()"
@@ -245,6 +257,100 @@ def evaluate(expression: str, timeout: float = 60, is_async: bool = False, start
         return {"ok": False, "error": ex.get("exception", {}).get("description") or ex.get("text")}
     v = res["result"]
     return {"ok": True, "value": v.get("value", v.get("description"))}
+
+
+def rpc_evaluate(expression: str, timeout: float, is_async: bool, line: str | None) -> dict:
+    """evaluate() through the file channel (--mailbox; checks/ca-automation.js, "File channel"): the command is a module
+    in RPC_DIR, named in RPC_DIR/cmd.json; the game's poll imports and runs it and writes the result to UI.log as
+    [CA-RPC] parts. The same result as evaluate(). ConnectionError when the worker's game ends or the page changes during
+    the call (the port's "socket closed"); TimeoutError at the timeout, or when a phase's start line is not in UI.log
+    after PHASE_START_SECONDS."""
+    global _rpc_last
+    rid = _rpc_last = max(_rpc_last + 1, int((time.time() - RPC_EPOCH) * 10))
+    if is_async:
+        first = f"console.warn({json.dumps(line)});\n" if line else ""
+        module = f"export default async function () {{\n{first}{expression}\n}}\n"
+    else:  # an expression or statements, as Runtime.evaluate takes them: a global eval gives the completion value
+        module = f"export default async function () {{ return (0, eval)({json.dumps(expression)}); }}\n"
+    RPC_DIR.mkdir(parents=True, exist_ok=True)
+    name = f"cmd-{rid}.js"
+    (RPC_DIR / name).write_text(module, encoding="utf-8")
+    log, pos, rest = LOGS / "UI.log", ui_log_size(), b""
+    tmp = RPC_DIR / "cmd.json.tmp"
+    tmp.write_text(json.dumps({"id": rid, "file": name}), encoding="utf-8")
+    for attempt in range(20):  # the game may be reading cmd.json just now
+        try:
+            os.replace(tmp, RPC_DIR / "cmd.json")
+            break
+        except PermissionError:
+            if attempt == 19:
+                raise
+            time.sleep(0.05)
+    sent = time.time()
+    deadline, next_alive = sent + timeout, sent + 5
+    started, phase_started, parts = False, line is None, {}
+    try:
+        while True:
+            try:
+                with log.open("rb") as f:
+                    if f.seek(0, 2) < pos:  # a new log
+                        pos, rest = 0, b""
+                    f.seek(pos)
+                    data = f.read()
+            except OSError:
+                data = b""
+            pos += len(data)
+            lines = (rest + data).split(b"\n")
+            rest = lines.pop()
+            for raw in lines:
+                text = raw.decode("utf-8", errors="replace")
+                if line and line in text:
+                    phase_started = True
+                if "[CA-RPC] " not in text:
+                    continue
+                try:
+                    rec = json.loads(text.split("[CA-RPC] ", 1)[1].strip())
+                except ValueError:
+                    continue
+                if rec.get("start") == rid:
+                    started = True
+                elif "page" in rec and started:
+                    raise ConnectionError(f"the game's page changed during the call (now: {rec['page']})")
+                elif rec.get("id") == rid:
+                    parts[rec["i"]] = rec["d"]
+                    if len(parts) == rec["n"]:
+                        return json.loads("".join(parts[i] for i in range(rec["n"])))
+            now = time.time()
+            if not phase_started and now > sent + PHASE_START_SECONDS:
+                raise TimeoutError(f"the game did not start the code in {PHASE_START_SECONDS} s (no line '{line}' in "
+                                   f"UI.log; file channel, command {name}). Stopped early; the timeout was {timeout:.0f} s")
+            if now > deadline:
+                raise TimeoutError(f"timed out (file channel, command {name}{', started' if started else ', not started'})")
+            if now > next_alive:
+                next_alive = now + 5
+                if WORKER and not gamepool.game_pids(WORKER):
+                    raise ConnectionError("the game process ended")
+            time.sleep(0.1)
+    finally:
+        try:
+            if json.loads((RPC_DIR / "cmd.json").read_text(encoding="utf-8")).get("id") == rid:
+                (RPC_DIR / "cmd.json").unlink()
+        except (OSError, ValueError):
+            pass
+        try:
+            (RPC_DIR / name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def current_page(timeout: float = 10) -> str | None:
+    """The page of the game's UI view: a URL or name that ends with root-game.html or root-shell.html; None when there
+    is none yet. Raises OSError (also TimeoutError) or ConnectionError when the game does not answer."""
+    if MAILBOX:
+        r = evaluate("UI.isInShell() ? 'root-shell.html' : 'root-game.html'", timeout=timeout)
+        return r.get("value") if r.get("ok") else None
+    t = targets()
+    return t[0]["url"] if t else None
 
 
 # -- the game process ----------------------------------------------------------------------------------
@@ -331,15 +437,16 @@ def start(suite: str, sets: list[str], manual: bool = False) -> int:
         problem = gamepool.require_documents(WORKER)
         if not problem and not gamepool.steam_running():
             problem = "NOT READY: the Steam client does not run (the game needs it; start Steam and log in)."
-        owner = gamepool.port_owner(PORT)
+        owner = None if MAILBOX else gamepool.port_owner(PORT)  # the file channel does not use the port
         if not problem and owner:
             problem = (f"port {PORT} belongs to process {owner} (another game with the UI debugger, or another live game): "
-                       "live.py would drive that game. Close it, or wait for the other live game.")
+                       "live.py would drive that game. Close it, wait for the other live game, or use --mailbox.")
         if problem:
             print(f"Worker {WORKER}: {problem}")
             return 2
         try:
-            gamepool.prepare(WORKER, live=True, copy_saves=TEST_SAVES, dlc=tuple(DLC_OFF))
+            # With the file channel the game has no UI debugger (UIDebugger 0, as an autoplay worker): the port stays free.
+            gamepool.prepare(WORKER, live=not MAILBOX, copy_saves=TEST_SAVES, dlc=tuple(DLC_OFF))
         except ValueError as e:  # an unknown DLC id
             print(f"Worker {WORKER}: {e}")
             return 2
@@ -349,8 +456,8 @@ def start(suite: str, sets: list[str], manual: bool = False) -> int:
             if not install([]):
                 return 2
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps({"started": time.time(), "suite": None if manual else suite, "sets": sets, "manual": manual}),
-                     encoding="utf-8")
+    STATE.write_text(json.dumps({"started": time.time(), "suite": None if manual else suite, "sets": sets, "manual": manual,
+                                 "mailbox": MAILBOX}), encoding="utf-8")
     if manual:
         # LIVE_PLAIN_LAUNCH=1: without -bypassStartButton, exactly as a player starts the game.
         flags = [] if os.environ.get("LIVE_PLAIN_LAUNCH") == "1" else ["-bypassStartButton"]
@@ -361,11 +468,21 @@ def start(suite: str, sets: list[str], manual: bool = False) -> int:
         subprocess.Popen(command)
         print(f"started: main menu (manual{', plain launch' if not flags else ''})")
         return 0 if note_pids(command) else 2
+    if MAILBOX:
+        shutil.rmtree(RPC_DIR, ignore_errors=True)  # no command of an earlier game
     try:
         path = write_suite(suite, sets)
     except ValueError as e:  # a suite that would not be read: this entry cannot run, the next ones of 'all' still can
         print(f"live.py: {e}")
         return 2
+    if MAILBOX:
+        # The poll reads CAMailbox from the CALive test's own parameters. --set values go into the suite's first test,
+        # which in ContinuousAgesLiveLoad.json is LoadGame (set 20261216-162509: update_090.js waited 10 minutes).
+        text = path.read_text(encoding="utf-8")
+        if "Test=CALive" not in text:
+            print(f"live.py: --mailbox needs the CALive test, and the suite {suite} has none")
+            return 2
+        path.write_bytes(text.replace("Test=CALive", "Test=CALive, CAMailbox=1").encode("utf-8"))
     if WORKER:
         return launch_worker(["-autojson", str(path), "-bypassStartButton"], f"suite {path}")
     command = [STEAM, "-applaunch", str(APP_ID), "-autojson", str(path), "-bypassStartButton"]
@@ -381,7 +498,10 @@ def launch_worker(flags: list[str], what: str) -> int:
     state = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}
     state["pids"] = [proc.pid]
     STATE.write_text(json.dumps(state), encoding="utf-8")
-    print(f"started in worker {WORKER} (process {proc.pid}): {what}")
+    # Normal priority, held by Windows (a job object), as an autoplay worker's game; hold_priority() is the fallback.
+    job = gamepool.hold_priority_job(proc.pid)
+    print(f"started in worker {WORKER} (process {proc.pid}): {what}; "
+          + (f"priority job not set ({job}): held by checks every 2 s" if job else "priority held at Normal (job object)"))
     return 0
 
 
@@ -490,15 +610,14 @@ def wait(timeout: float, expr: str = "globalThis.caLive?.ready === true && typeo
         expr = expr.removeprefix("globalThis.caLive?.ready === true && ")
     deadline, last = time.time() + timeout, None
     while time.time() < deadline:
-        if WORKER:  # the endpoint must be this worker's game, not another game that got the port first
+        if WORKER and not MAILBOX:  # the endpoint must be this worker's game, not another game that got the port first
             owner = gamepool.port_owner(PORT)
             mine = set(json.loads(STATE.read_text(encoding="utf-8")).get("pids", [])) if STATE.exists() else set()
             if owner and mine and owner not in mine:
                 print(f"port {PORT} belongs to process {owner}, not to this worker's game {sorted(mine)}: stopped")
                 return False
         try:
-            t = targets()
-            url = t[0]["url"] if t else None
+            url = current_page()
             if url and url.endswith("root-game.html") and evaluate(expr, timeout=10).get("value") is True:
                 if manual():
                     time.sleep(5)  # the game's screens finish loading
@@ -527,7 +646,7 @@ def wait(timeout: float, expr: str = "globalThis.caLive?.ready === true && typeo
         if dumps:
             print(f"the game crashed before it was ready (dump {dumps[0].name}); last state: {last}")
             return False
-        time.sleep(3)
+        time.sleep(1)  # 3 s until 2026-12-16: on average 1 s more at each start and world transition
     print(f"timed out; last state: {last}")
     return False
 
@@ -540,7 +659,7 @@ def quit_game(timeout: float = 120) -> None:
         pass
     deadline = time.time() + timeout
     while time.time() < deadline and game_pids():
-        time.sleep(3)
+        time.sleep(1)
     if game_pids():
         # Only a game that this tool started (its process ids are in the state file); never a user's game.
         mine = set(json.loads(STATE.read_text(encoding="utf-8")).get("pids", [])) if STATE.exists() else set()
@@ -563,13 +682,13 @@ def choose_civ(civ: str | None, timeout: float = 300) -> dict:
     deadline = time.time() + timeout
     while time.time() < deadline:
         try:
-            t = targets()
-            if t and t[0]["url"].endswith("root-shell.html") and evaluate(
+            url = current_page() or ""
+            if url.endswith("root-shell.html") and evaluate(
                     "typeof GameSetup !== 'undefined' && !!GameSetup.findPlayerParameter(GameContext.localPlayerID, 'PlayerCivilization')",
                     timeout=10).get("value") is True:
                 break
             # The next age loaded without the screen: the game chose slot 0's civ itself.
-            if t and t[0]["url"].endswith("root-game.html") and evaluate(
+            if url.endswith("root-game.html") and evaluate(
                     "typeof Game !== 'undefined' && Game.turn === 1", timeout=10).get("value") is True:
                 civ_now = evaluate("GameInfo.Civilizations.lookup(Players.get(GameContext.localPlayerID).civilizationType)?.CivilizationType",
                                    timeout=10).get("value")
@@ -677,6 +796,7 @@ def scenario(file: Path, suite: str, sets: list[str], timeout: float, is_manual:
     verdict = "PASS" if passed else "MOD NOT LOADED" if off else "FAIL"
     report = [f"# Scenario {file.name}: {verdict}", "",
               f"- Suite: {suite} {' '.join(sets)}", f"- Build: {build}", f"- Source: {source}"]
+    report += ["- Channel: file channel (--mailbox), no UI debugger port"] if MAILBOX else []
     report += [f"- DLC off in worker {WORKER} (its own Mods.sqlite): {', '.join(DLC_OFF)}"] if DLC_OFF else []
     report += [f"- Time: {round((time.time() - t0) / 60, 1)} minutes", "",
               "## Result", "", "```json", json.dumps(result, indent=1)[:20000], "```", "",
@@ -723,11 +843,41 @@ def installed_build() -> str:
     return text
 
 
-def run_all(listing: Path, only: str | None) -> int:
+def part_of(entries: list[dict], base: Path, part: int, parts: int) -> list[dict]:
+    """Part `part` (1 to `parts`) of the list, for several live workers at once (--part K/N; with --mailbox). An entry
+    weighs 1 per phase of its file. The entries of one build stay together in pieces of at most a half part's weight
+    (each piece of a build costs one install), the heaviest piece goes to the lightest part, and each part keeps the
+    list's order. The same list gives the same parts in each process."""
+    def weight(e: dict) -> int:
+        try:
+            return 1 + len(re.findall(r"(?m)^//// PHASE", (base / e["file"]).read_text(encoding="utf-8")))
+        except OSError:
+            return 1
+    w = [weight(e) for e in entries]
+    limit = max(1, -(-sum(w) // (2 * parts)))
+    pieces: list[list[int]] = []
+    for i, e in enumerate(entries):
+        if pieces and entries[pieces[-1][-1]].get("build", []) == e.get("build", []) and \
+                sum(w[k] for k in pieces[-1]) + w[i] <= limit:
+            pieces[-1].append(i)
+        else:
+            pieces.append([i])
+    load, chosen = [0] * parts, [[] for _ in range(parts)]
+    for p in sorted(pieces, key=lambda p: (-sum(w[k] for k in p), p[0])):
+        k = min(range(parts), key=lambda k: (load[k], k))
+        load[k] += sum(w[i] for i in p)
+        chosen[k] += p
+    return [entries[i] for i in sorted(chosen[part - 1])]
+
+
+def run_all(listing: Path, only: str | None, part: tuple[int, int] | None = None) -> int:
     """Every scenario in scenarios/scenarios.json, one game each; a summary in build/scenarios/<time>-all.md.
     An entry's "build" options (default none) are installed first; the list is run in its order, so keep the
-    entries of one build together. The default test build is installed again at the end."""
+    entries of one build together. The default test build is installed again at the end. part (K, N): only part K
+    of N (part_of)."""
     entries = json.loads(listing.read_text(encoding="utf-8"))
+    if part:
+        entries = part_of(entries, listing.parent, *part)
     source = source_line()  # at the start: what the whole list runs (gotcha review of 0.9.0, item 1)
     rows, failed = [], 0
     installed = None
@@ -761,7 +911,8 @@ def run_all(listing: Path, only: str | None) -> int:
     out = REPO / "build" / "scenarios" / f"{datetime.now().strftime('%Y%m%d-%H%M%S')}{f'-w{WORKER}' if WORKER else ''}-all.md"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join([f"# Scenario tests: {'PASS' if not failed else f'{failed} FAIL'}", "",
-                              f"- Source: {source}", f"- List: {listing}"]
+                              f"- Source: {source}", f"- List: {listing}" + (f" (part {part[0]} of {part[1]})" if part else "")]
+                             + (["- Channel: file channel (--mailbox), no UI debugger port"] if MAILBOX else [])
                              + ([f"- DLC off in worker {WORKER} (its own Mods.sqlite): {', '.join(DLC_OFF)}"] if DLC_OFF else [])
                              + ["", "| Scenario | Settings | Result | Run | Proves |", "| --- | --- | --- | --- | --- |"] + rows) + "\n",
                    encoding="utf-8")
@@ -785,8 +936,12 @@ def main() -> int:
     p = sub.add_parser("scenario"); p.add_argument("file", type=Path); p.add_argument("--suite", default="ContinuousAgesLive.json")
     p.add_argument("--set", action="append", default=[]); p.add_argument("--timeout", type=float, default=1800)
     p.add_argument("--manual", action="store_true", help="a normal game without automation (the human's own screens)")
+    ap.add_argument("--mailbox", action="store_true",
+                    help="with --worker N, before the command: the file channel instead of port 9444 (the game has no UI "
+                         "debugger), so several live games can run at once; start keeps it for the later commands of that game")
     p = sub.add_parser("all"); p.add_argument("--list", type=Path, default=HERE / "scenarios" / "scenarios.json")
     p.add_argument("--only", help="run only the scenarios whose file name contains this text")
+    p.add_argument("--part", metavar="K/N", help="only part K of N of the list (part_of), for N live workers at once (with --mailbox)")
     sub.add_parser("install", help="install a checks build into this game's Mods folder: live.py [--worker N] install "
                                    "[build_mod.py options, for example --disable-rule oldres]; exit 2 when it fails")
     argv = sys.argv[1:]
@@ -795,6 +950,17 @@ def main() -> int:
     i = 0
     while i < len(argv) and argv[i].startswith("-"):
         i += 2 if argv[i] in ("--worker", "--dlc-off") else 1
+    global MAILBOX
+    # The file channel: --mailbox; for wait, eval and quit also the game that "--mailbox start" started (its state file).
+    MAILBOX = "--mailbox" in argv[:i]
+    if not MAILBOX and i < len(argv) and argv[i] in ("wait", "eval", "quit"):
+        try:
+            MAILBOX = bool(json.loads(STATE.read_text(encoding="utf-8")).get("mailbox"))
+        except (OSError, ValueError):
+            pass
+    if MAILBOX and not WORKER:
+        print("--mailbox works only in a worker (--worker N): the commands go into the worker's own Mods folder.")
+        return 2
     if i < len(argv) and argv[i] == "install":
         ap.parse_args(argv[:i + 1])
         return 0 if install(argv[i + 1:]) else 2
@@ -803,10 +969,20 @@ def main() -> int:
     if DLC_OFF and not WORKER:
         print("--dlc-off works only in a worker (--worker N): the real user's DLC settings never change.")
         return 2
+    if MAILBOX and getattr(a, "manual", False):
+        print("--mailbox needs the automation test (a suite): a normal game (--manual) uses the port.")
+        return 2
     if WORKER:
         hold_priority()
     if a.cmd == "all":
-        return run_all(a.list, a.only)
+        part = None
+        if a.part:
+            m = re.fullmatch(r"(\d+)/(\d+)", a.part)
+            if not m or not 1 <= int(m.group(1)) <= int(m.group(2)):
+                print(f"--part {a.part}: give K/N with 1 <= K <= N, for example 2/3")
+                return 2
+            part = (int(m.group(1)), int(m.group(2)))
+        return run_all(a.list, a.only, part)
     if a.cmd == "start":
         code = start(a.suite, a.set, a.manual)
         if code == 0 and a.manual:
