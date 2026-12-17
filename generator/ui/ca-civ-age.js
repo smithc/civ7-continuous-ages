@@ -239,8 +239,12 @@ function caCommanderSlotValues(player) {
 // Not before the game UI's startup: the game refused every request with no reason before it, and the slot was cleared,
 // so the promotions were lost for good (regression 20261216-135323, run 150406-w1: the call came 1 s before the
 // startup). The call waits for the startup (up to 2 minutes), and a request refused with no reason keeps its slot for
-// the next local turn (g_caCmdPromoRetry; false only in the negative-control build --disable-rule promoretry).
+// the next local turn (g_caCmdPromoRetry; false only in the negative-control build --disable-rule promoretry). A slot
+// is kept at most CA_CMD_KEEP_MAX times in a session, then cleared: a refusal that lasted would otherwise try the
+// recorded promotions again on every turn, with points that the player earned later (review of 0.10.0).
 var g_caCmdPromoRetry = true; // CA_CMD_PROMO_RETRY
+const CA_CMD_KEEP_MAX = 3;
+const caCmdKept = new Map(); // slot -> times kept in this session
 let caCmdBusy = false;
 async function caCommanderPromotionsApply(source, tries = 0) {
   if (caCmdBusy) return;
@@ -306,7 +310,9 @@ async function caCommanderPromotionsApply(source, tries = 0) {
       rec.recordedLevel = Math.floor(c / 2 ** 12) % 64;
       rec.level = Units.get(unit.id)?.Experience?.getLevel ?? null;
       rec.pointsLeft = Units.get(unit.id)?.Experience?.getStoredPromotionPoints ?? null;
-      rec.kept = g_caCmdPromoRetry && rec.refused.some((r) => r.noReason);
+      rec.kept = g_caCmdPromoRetry && rec.refused.some((r) => r.noReason) && (caCmdKept.get(k) ?? 0) < CA_CMD_KEEP_MAX;
+      if (rec.kept) { caCmdKept.set(k, (caCmdKept.get(k) ?? 0) + 1); rec.keptTimes = caCmdKept.get(k); }
+      rec.tries = tries;
       console.warn(`[CA-CHECK][CMDPROMO] ${JSON.stringify(rec)}`);
       if (!rec.kept) clear(k);
     }

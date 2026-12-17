@@ -677,14 +677,17 @@ def main() -> int:
             print("No results file to rerun.")
             return 2
         head, items = parse_results(src)
+        # A set from before 2026-12-16 has one item "live": it is now live1 to live3 (review of 0.10.0: rerun left it out).
+        def now_keys(k: str) -> list[str]:
+            return LIVE_ALIAS if k == "live" else [k]
         keys = []
         for it in items:
             base = "saves" if it["key"].startswith("saves") else it["key"]
-            if it["result"] != "PASS" and base in keys_all and base not in keys:
-                keys.append(base)
+            if it["result"] != "PASS":
+                keys += [k for k in now_keys(base) if k in keys_all and k not in keys]
         planned = re.search(r"items ([\w,:]+);", head)  # a stopped set: the items it did not reach
-        seen = {("saves" if it["key"].startswith("saves") else it["key"]) for it in items}
-        keys += [k for k in (planned.group(1).split(",") if planned else []) if k not in seen and k not in keys]
+        seen = {k for it in items for k in now_keys("saves" if it["key"].startswith("saves") else it["key"])}
+        keys += [k for p in (planned.group(1).split(",") if planned else []) for k in now_keys(p) if k not in seen and k not in keys]
         if not keys:
             print(f"Every item in {src.name} passed. Nothing to run again.")
             return 0

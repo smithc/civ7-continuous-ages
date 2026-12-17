@@ -1649,7 +1649,7 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
     civ_nodes = {}
     for r in records("CIVICS"):
         civ_nodes.setdefault((r["when"], r["age"], r["id"]), []).extend(r["nodes"])
-    tech_nodes = {}  # TECHS records (since 0.9.0): the names of the completed techs at the age end and the first check
+    tech_nodes = {}  # TECHS records (since 0.10.0): the names of the completed techs at the age end and the first check
     for r in records("TECHS"):
         tech_nodes.setdefault((r["when"], r["age"], r["id"]), []).extend(r["nodes"])
     policies = {}

@@ -877,7 +877,11 @@ def part_of(entries: list[dict], base: Path, part: int, parts: int) -> list[dict
     limit = max(1, -(-sum(w) // (2 * parts)))
     pieces: list[list[int]] = []
     for i, e in enumerate(entries):
-        if pieces and entries[pieces[-1][-1]].get("build", []) == e.get("build", []) and \
+        # An entry with "after" (it reads what the entry before it made: project_tags_load.js loads the save of
+        # project_achievements.js) always stays in that entry's piece (review of 0.10.0).
+        if pieces and e.get("after") and entries[pieces[-1][-1]]["file"] == e["after"]:
+            pieces[-1].append(i)
+        elif pieces and entries[pieces[-1][-1]].get("build", []) == e.get("build", []) and \
                 sum(w[k] for k in pieces[-1]) + w[i] <= limit:
             pieces[-1].append(i)
         else:
@@ -901,19 +905,36 @@ def run_all(listing: Path, only: str | None, part: tuple[int, int] | None = None
     source = source_line()  # at the start: what the whole list runs (gotcha review of 0.9.0, item 1)
     rows, failed = [], 0
     installed = None
+    passed: set[str] = set()  # files whose last entry in this list passed (for "after")
+    scen_dir = REPO / "build" / "scenarios"
+    # This process's run folders only: with --part, other workers write run folders into the same build/scenarios
+    # at the same time (review of 0.10.0: the Run column named another worker's run).
+    mine = (lambda p: p.is_dir() and p.name.endswith(f"-w{WORKER}")) if WORKER else \
+        (lambda p: p.is_dir() and not re.search(r"-w\d+$", p.name))
     for i, e in enumerate(entries):
         if only and only not in e["file"]:
+            continue
+        if e.get("after") and e["after"] not in passed:
+            # It reads what the entry before it made (a save); without that entry's PASS in this list it would read an
+            # older copy and could pass on it (review of 0.10.0).
+            rows.append(f"| {e['file']} | {' '.join(e.get('set', [])) or '-'} | NOT RUN | - | needs a PASS of {e['after']} "
+                        f"before it in this list |")
+            failed += 1
             continue
         options = e.get("build", [])
         if options != installed:
             if not install(options):
                 return 2
             installed = options
-        before = set((REPO / "build" / "scenarios").glob("*")) if (REPO / "build" / "scenarios").exists() else set()
+        before = set(scen_dir.glob("*")) if scen_dir.exists() else set()
         code = scenario(listing.parent / e["file"], e.get("suite", "ContinuousAgesLive.json"), e.get("set", []), e.get("timeout", 1800),
                         e.get("manual", False))
-        new = sorted(set((REPO / "build" / "scenarios").glob("*")) - before)
+        new = sorted(p for p in set(scen_dir.glob("*")) - before if mine(p))
         failed += code != 0
+        if code == 0:
+            passed.add(e["file"])
+        else:
+            passed.discard(e["file"])
         rows.append(f"| {e['file']} | {' '.join(e.get('set', [])) or '-'} | {'PASS' if code == 0 else 'FAIL' if code == 1 else 'NOT RUN'} | "
                     f"{new[-1].name if new else '-'} | {e.get('proves', '')} |")
         # Without a worker, the next games would not load the mod either (the user turns it on in Add-ons). A worker's

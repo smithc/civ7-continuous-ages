@@ -783,7 +783,8 @@ class WorldBuild:
             lines += [f"DELETE FROM UnitReplaces WHERE CivUniqueUnitType = '{uu}' AND ReplacesUnitType = '{base}';",
                       f"INSERT OR IGNORE INTO TraitModifiers (TraitType, ModifierId) SELECT '{trait}', 'CA_REPLACE_{uu}' "
                       f"WHERE EXISTS (SELECT 1 FROM Units WHERE UnitType = '{uu}') AND EXISTS (SELECT 1 FROM Traits WHERE TraitType = '{trait}');"]
-        # world_trait_locks: the base game keeps such a unit out of an earlier world with a trait that no civ has.
+        # world_trait_locks: the base game keeps such a unit out of an earlier world with a trait that only one leader
+        # has (TRAIT_UNLOCK_FLEET_COMMANDER: Yi Sun-sin, who keeps his early unlock through his own Discipline row).
         locks = [] if "traitlock" in disabled_rules(args) else self.trait_locks
         if locks:
             lines += ["", "-- 2q. A unit that the base game locks with a trait only in an earlier world (the Fleet Commander in",
