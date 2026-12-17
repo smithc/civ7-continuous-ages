@@ -3035,13 +3035,22 @@ def main() -> None:
                     help="test build: a negative control without this rule (repeatable; see DISABLE_RULES)")
     ap.add_argument("--control", action="store_true",
                     help="test build: the base game with the mod's logging and automation test only (needs --checks)")
+    ap.add_argument("--no-dlc-checks", action="store_true",
+                    help="test build: leave out the checks of each DLC set (check_dlc_sets, check_node_depths, "
+                         "check_dlc_scope, check_dlc_own_rows: up to 16 processes, about a minute of CPU on all cores). "
+                         "The test runners (live.py install, iterate.py) use it; the release build (--package) and the "
+                         "offline check (verify.py: build_mod.py --checks) run them")
     ap.add_argument("--out", type=Path, default=None, metavar="DIR",
                     help="build the mod in DIR/continuous-ages and the build report in DIR (default: build/). Parallel "
                          "games (iterate.py --worker N) each build in their own folder")
     args = ap.parse_args()
     game = _GAME_DIR = args.game_dir
-    if args.package and (args.checks or args.fast_test is not None or args.age_points or args.probe or args.disable_rule or args.control):
-        ap.error("--package makes a release build: leave out --checks, --fast-test, --age-points, --probe, --disable-rule and --control")
+    if args.package and (args.checks or args.fast_test is not None or args.age_points or args.probe or args.disable_rule or args.control
+                         or args.no_dlc_checks):
+        ap.error("--package makes a release build: leave out --checks, --fast-test, --age-points, --probe, --disable-rule, "
+                 "--control and --no-dlc-checks")
+    if args.no_dlc_checks and not args.checks:
+        ap.error("--no-dlc-checks is for test builds: add --checks")
     if args.package and args.out:
         ap.error("--package builds in build/continuous-ages: leave out --out")
     if args.out:
@@ -3336,9 +3345,20 @@ def main() -> None:
         summary.append(f"  world {b.w}: files {len(b.items)} + DLC {dlc_files} ({len(set(b.dlc_items) | set(b.dlc_text_items))} DLC groups), "
                        f"text {len(b.text_items)} + DLC {dlc_text}; validation: {len(check.issues)} load issues, "
                        f"{len(new_fk)} new foreign-key violations; joined trees {trees}; unclassified tables: {unclassified or 'none'}")
-    # A player who owns only some DLC: after the loop, so that the check sees the mod files as pruned above.
-    dlc_results = check_dlc_sets(game, [b.world for b in builds], sets)
+    # A player who owns only some DLC: after the loop, so that the check sees the mod files as pruned above. A test build
+    # for a game (--no-dlc-checks: live.py install, iterate.py) leaves out this check and the three that follow; each
+    # took up to 16 processes at every new test build, next to the games of the other workers (2026-12-16).
+    if args.no_dlc_checks:
+        sets = []
+        for b in builds:
+            b.result.update({"dlc_skipped": True, "dlc_sets": 0, "dlc_control": 0, "dlc_problems": [], "depth_problems": [],
+                             "depth_diffs": [], "dlc_scope": (0, 0), "dlc_own_rows": 0, "dlc_drops": 0, "dlc_copy_problems": []})
+        summary.append("  DLC-set, DLC-copy and node-depth checks: left out (--no-dlc-checks, a test build; --package and "
+                       "verify.py's offline build run them)")
+    dlc_results = check_dlc_sets(game, [b.world for b in builds], sets) if sets else {}
     for b in builds:
+        if b.world not in dlc_results:
+            continue
         dlc_control, dlc_problems = dlc_results[b.world]
         if not dlc_control:
             dlc_problems.insert(0, "control: no mod file loaded with no DLC (the check saw no mod)")
@@ -3348,20 +3368,26 @@ def main() -> None:
         summary += [f"    DLC set problem: {p}" for p in dlc_problems[:10]]
     # No node may lose depths at a world load, in any DLC set (the depths come from check_dlc_sets' loads). A control
     # build (--control: the base game) is not checked.
-    depth_compared, depth_problems, depth_diffs = (0, [], []) if args.control else check_node_depths([b.world for b in builds], sets)
+    depth_compared, depth_problems, depth_diffs = (0, [], []) if args.control or not sets else \
+        check_node_depths([b.world for b in builds], sets)
     for b in builds:
+        if not sets:
+            continue
         b.result["depth_problems"] = [p for w, p in depth_problems if w == b.world]
         b.result["depth_diffs"] = [d for d in depth_diffs if d.endswith(f"in {NAME[b.world]}")]
-    if not args.control and not depth_compared:
+    if not args.control and sets and not depth_compared:
         builds[-1].result["depth_problems"].insert(0, "control: no node compared between worlds (the check saw nothing)")
-    summary.append(f"  node max depths between worlds, {len(sets)} DLC sets: {depth_compared} compared, "
-                   f"{len(depth_problems)} lower in a later world, {len(depth_diffs)} different")
-    summary += [f"    node depth problem: {p}" for _, p in depth_problems[:10]]
+    if sets:
+        summary.append(f"  node max depths between worlds, {len(sets)} DLC sets: {depth_compared} compared, "
+                       f"{len(depth_problems)} lower in a later world, {len(depth_diffs)} different")
+        summary += [f"    node depth problem: {p}" for _, p in depth_problems[:10]]
     # The DLC copies (dlc_gate): each DLC set loads exactly its gates, and a DLC alone keeps all of its copied rows. A
     # control build (--control) has no copies in its modinfo.
-    scope = {} if args.control else check_dlc_scope(builds, sets)
-    own_rows = {} if args.control else check_dlc_own_rows(builds, sets)
+    scope = {} if args.control or not sets else check_dlc_scope(builds, sets)
+    own_rows = {} if args.control or not sets else check_dlc_own_rows(builds, sets)
     for b in builds:
+        if not sets:
+            continue
         n_on, n_off, scope_problems = scope.get(b.world, (0, 0, []))
         n_rows, n_drops, own_problems = own_rows.get(b.world, (0, 0, []))
         b.result.update({"dlc_scope": (n_on, n_off), "dlc_own_rows": n_rows, "dlc_drops": n_drops,
@@ -3441,7 +3467,8 @@ def cache_key(args, game: Path) -> str | None:
     for p in files:
         h.update(p.relative_to(here).as_posix().encode() + b"\0" + p.read_bytes() + b"\0")
     opts = {"fast_test": args.fast_test, "age_points": args.age_points, "probe": args.probe, "control": args.control,
-            "disable_rule": sorted(args.disable_rule or []), "game": str(game.resolve()), "version": game_version(game)}
+            "disable_rule": sorted(args.disable_rule or []), "game": str(game.resolve()), "version": game_version(game),
+            **({"no_dlc_checks": True} if args.no_dlc_checks else {})}  # keys of earlier builds stay the same
     h.update(json.dumps(opts, sort_keys=True).encode())
     return h.hexdigest()[:24]
 
@@ -3564,6 +3591,8 @@ def write_report(builds) -> None:
                 f"(each loaded only with its DLC: {', '.join(dlc_gate_id(g) for g in b.dlc_items) or 'none'}); "
                 f"text files: {len(b.text_items)} + {sum(len(v) for v in b.dlc_text_items.values())} of DLC",
                 f"- Validation: {r['issues']} load issues, {r['new_fk']} new foreign-key violations",
+                *(["- NOT CHECKED in this test build (--no-dlc-checks): DLC sets, DLC copies, node max depths. The release "
+                   "build (--package) and verify.py's offline build check them."] if r.get("dlc_skipped") else []),
                 f"- DLC sets (no DLC, all DLC, each DLC alone, linked pairs): {len(r['dlc_problems'])} problems in {r['dlc_sets']} sets; "
                 f"{r['dlc_control']} mod files load with no DLC",
                 *[f"  - {p}" for p in r["dlc_problems"][:20]],

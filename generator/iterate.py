@@ -62,7 +62,8 @@ def game_running() -> bool:
 
 
 def build(fast: float | None, age_points: int | None = None, extra: list | None = None) -> tuple[bool, str]:
-    cmd = [sys.executable, str(HERE / "build_mod.py"), "--install", "--checks"] + (extra or [])
+    # --no-dlc-checks: the DLC-set checks are for the release build and verify.py, not for each test game (build_mod.py)
+    cmd = [sys.executable, str(HERE / "build_mod.py"), "--install", "--checks", "--no-dlc-checks"] + (extra or [])
     if WORKER:
         cmd += ["--out", str(MOD_DIR.parent)]
     if age_points:

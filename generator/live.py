@@ -762,6 +762,10 @@ def scenario(file: Path, suite: str, sets: list[str], timeout: float, is_manual:
     out = REPO / "build" / "scenarios" / stamp
     out.mkdir(parents=True, exist_ok=True)
     build = installed_build()  # before the game starts: what this scenario runs on
+    # A control build (--control: the base game with the mod's checks) has none of the mod's rules, so the mod's own
+    # checks write FAIL lines there (gates, leaks); the scenario's checks decide. 20261215-101811-w1 and 125623-w1 said
+    # FAIL only for those lines, in every set since the U-OVERBUILD control entries came (2026-12-15).
+    control = "--control" in (installed_options() or [])
     source = source_line()  # the generator of this scenario file and of the live helpers (gotcha review of 0.9.0, item 1)
     print(f"build: {build}")
     begun = time.time()
@@ -791,7 +795,8 @@ def scenario(file: Path, suite: str, sets: list[str], timeout: float, is_manual:
                if "[CA-CHECK][SCENARIO] " in l] if (out / "logs" / "UI.log").exists() else []
     fails = [l for l in (out / "logs" / "UI.log").read_text(encoding="utf-8", errors="replace").splitlines()
              if "[CA-CHECK][FAIL]" in l or "[CA-CHECK][ERROR]" in l] if (out / "logs" / "UI.log").exists() else []
-    passed = passed and not fails
+    counted = [l for l in fails if not (control and "[CA-CHECK][FAIL]" in l)]
+    passed = passed and not counted
     off = str(result.get("error", "")).startswith("MOD NOT LOADED")  # exit 2: the scenario did not run
     verdict = "PASS" if passed else "MOD NOT LOADED" if off else "FAIL"
     report = [f"# Scenario {file.name}: {verdict}", "",
@@ -801,7 +806,10 @@ def scenario(file: Path, suite: str, sets: list[str], timeout: float, is_manual:
     report += [f"- Time: {round((time.time() - t0) / 60, 1)} minutes", "",
               "## Result", "", "```json", json.dumps(result, indent=1)[:20000], "```", "",
               "## [CA-CHECK][SCENARIO] records", ""] + [f"- `{r[:900]}`" for r in records] + \
-             ["", "## [CA-CHECK][FAIL] and [ERROR] lines", ""] + ([f"- {l[:900]}" for l in fails] or ["- none"])
+             ["", "## [CA-CHECK][FAIL] and [ERROR] lines", ""] + \
+             (["A control build (--control): the FAIL lines are the mod's own checks, which fail on the base game; they "
+               "do not count. ERROR lines count.", ""] if control and len(counted) < len(fails) else []) + \
+             ([f"- {l[:900]}" for l in fails] or ["- none"])
     (out / "REPORT.md").write_text("\n".join(report) + "\n", encoding="utf-8")
     shutil.copy(file, out / file.name)
     print(f"{result['error']} ({out / 'REPORT.md'})" if off else f"{verdict}: {out / 'REPORT.md'}")
@@ -813,7 +821,8 @@ def install(options: list[str]) -> bool:
     --age-points 8 for a scenario through world transitions)."""
     out = ["--out", str(gamepool.worker_dir(WORKER) / "build")] if WORKER else []  # build/continuous-ages is shared
     built_from = gamepool.source_hash(HERE)  # the generator that this build comes from (the scenario report names it)
-    res = subprocess.run([sys.executable, str(HERE / "build_mod.py"), "--install", "--checks"] + options + out,
+    # --no-dlc-checks: the DLC-set checks (up to 16 processes) are for the release build and verify.py (build_mod.py)
+    res = subprocess.run([sys.executable, str(HERE / "build_mod.py"), "--install", "--checks", "--no-dlc-checks"] + options + out,
                          cwd=HERE, capture_output=True, text=True)
     ok = res.returncode == 0 and "Installed to" in res.stdout
     print(f"build {' '.join(options) or '(default)'}: {'installed' if ok else 'FAILED'}")
@@ -824,6 +833,17 @@ def install(options: list[str]) -> bool:
     else:  # on 2026-11-07 a failed install went unseen, and a negative control ran on the fix build
         print("\n".join((res.stdout + res.stderr).strip().splitlines()[-15:]))
     return ok
+
+
+def installed_options() -> list[str] | None:
+    """The build_mod.py options of the build in this game's Mods folder, as the last install recorded them; None when
+    there is no record or the Mods folder changed after it."""
+    try:
+        rec = json.loads(BUILD_RECORD.read_text(encoding="utf-8"))
+        modinfo = MOD_DIR / "continuous-ages.modinfo"
+        return None if not modinfo.exists() or modinfo.stat().st_mtime > rec["time"] + 60 else list(rec["options"])
+    except (OSError, ValueError, KeyError):
+        return None
 
 
 def installed_build() -> str:

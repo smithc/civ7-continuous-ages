@@ -84,7 +84,10 @@ generator:
    only when the DLC's own groups load in their own age), `check_dlc_own_rows` (a DLC alone keeps every row that
    the mod copies for it; `check_dlc_sets` cannot see a missing row) and `check_node_depths` (no tree node has a
    lower max depth in a later world: the game resets such a node at the load). `--package` refuses a build with a
-   problem in any of them.
+   problem in any of them. The test builds for games (`live.py install`, `iterate.py`) leave these four checks out
+   (`--no-dlc-checks`, since 2026-12-16): they ran up to 16 processes at each new test build, next to the games of the
+   other workers. The release build and the offline check (`verify.py`: `build_mod.py --checks`) still run them (97
+   sets; 123 s for the offline check, against 69 s without them).
 
 The mod's transition script (`scripts/age-transition-post-load.js`) is the game's own script with the
 reset steps removed. Each edit must match the installed script exactly, so a game patch that changes
