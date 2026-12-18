@@ -23,8 +23,8 @@ Rule 2q changes one row of the `Units` table. The game loads table rows from the
 saved with 0.9.0 gets the fix when it loads. A civ that got Astronomy before the update can train the Fleet Commander
 after the load, with no new research: `update_090.js` loads a save made with the rules of 0.9.0 (20261215-174443-w1;
 on a build without rule 2q the same save fails, 20261215-172428-w1). Five saves of a 0.9.0 autoplay game (Antiquity
-turns 100 and 135, Exploration turns 60 and 135, Modern turn 60) loaded and played 20 turns with this candidate's rule
-2q (set 20261216-135323, before the two rule 2c changes). The two rule 2c changes act in the scripts and apply from
+turns 100 and 135, Exploration turns 60 and 135, Modern turn 60) loaded and played 20 turns with rule 2q (set
+20261216-135323), and again with the released rules (set 20261217-001127, 963b0c8). The two rule 2c changes act in the scripts and apply from
 the next world transition.
 
 ## From 0.8.0 to 0.9.0
