@@ -203,6 +203,7 @@ changed after it. Reason: on 2026-11-07 a failed install went unseen, and a nega
 - [rule_2i.js](#rule_2ijs)
 - [fleet_commander.js](#fleet_commanderjs)
 - [modern_commanders.js](#modern_commandersjs)
+- [aq_syncretism.js and aq_syncretism_load.js](#aq_syncretismjs-and-aq_syncretism_loadjs)
 - [overbuild.js](#overbuildjs)
 - [overbuild_transition.js](#overbuild_transitionjs)
 - [meet_distant.js](#meet_distantjs)
@@ -264,6 +265,14 @@ Rule 2q (a player report of 2026-12-15). Behind the gate the Fleet Commander can
 **Setup.** Tonga (a coastal capital); Exploration, Antiquity and Modern worlds
 
 Rule 2r (a player report of 2026-12-18). The three commander types exist in the world. Behind the gate no Squadron or Carrier Commander can be trained. Then the Breakthroughs, Flight and Mobilization are granted; the Battleship can be trained (control: the capital is on the coast). An Airfield is bought in the capital. Then the Squadron and Carrier Commanders can be trained, the Airfield gives an Aerodrome Commander at once (on its tile), and a Biplane can be trained. Exploration world: 20261218-190629-w1; Antiquity world: 190715-w1; Modern world, the reference: 190754-w1. `CAExpect=blocked` expects the 0.10.0 result: no type, neither commander after the grants, no Aerodrome Commander (the negative control). On that build the Biplane could still be trained (20261218-191105-w1): aircraft do not need the Aerodrome Commander to be trained.
+
+## aq_syncretism.js and aq_syncretism_load.js
+
+[aq_syncretism.js](../../generator/scenarios/aq_syncretism.js) · [aq_syncretism_load.js](../../generator/scenarios/aq_syncretism_load.js)
+
+**Setup.** A civ outside its own age (`TRAIT_ANACHRONISTIC_CIV`): Rome in the Exploration world, Spain in the Modern and Antiquity worlds; America with `CACivMode=AGE_TRANSITION_CIV_SELECTION_MODE_PERSISTENCE` and `--age-points 8 --fast-test 0.01` for the load
+
+Rule 5j's Antiquity node (the open check [Legacy civ building](investigations.md#legacy-civ-building)). A Syncretism choice is open when the engine accepts `CHOOSE_SYNCRETISM_INFRASTRUCTURE` or `CHOOSE_SYNCRETISM_UNITS` for a candidate (`Game.PlayerOperations.canStart`, as the base game's Syncretism screen does). `aq_syncretism.js`: no choice is open at the start; Chiefdom and the Antiquity Syncretism are granted. In the Antiquity world a choice opens (the base game); in a later world none opens, also after a turn. Control in a later world: the world's own Syncretism after its Breakthroughs opens one. `aq_syncretism_load.js`: in the Antiquity world the choice opens and slot 0 takes a legacy civ; after the Exploration transition no choice opens at the load or after a turn. `CAExpect=blocked` expects the 0.10.0 result (a choice opens). Passed 2026-12-18 (chain 20261218-220828-w1-all): Rome in the Exploration world (20261218-220257-w1) and Spain in the Modern world (220357-w1), each with the control; Spain in the Antiquity world (220502-w1); `aq_syncretism_load.js`, America with Persistence (220722-w1). The first chain stopped on a script error before any check (`GameInfo` tables have `find` and `filter`, not `some`). Negative controls: below.
 
 ## overbuild.js
 
@@ -720,6 +729,10 @@ failed too (20261215-172428-w1): a civ that got Astronomy before the update stil
 ### `build_mod.py --disable-rule worlddelete`, then `modern_commanders.js` (`CAExpect=blocked`)
 
 The three commander types are not in the Exploration world, as in 0.10.0: after the Modern Breakthrough, Flight and Mobilization neither commander can be trained, and the bought Airfield gives no Aerodrome Commander (20261218-191105-w1, passed as `CAExpect=blocked`). The build's check `named_absent_types` names all three types in the Antiquity and Exploration worlds on this build (printed, not fatal); on the normal build it stops the build.
+
+### `build_mod.py --disable-rule aqsync`, then `aq_syncretism.js` and `aq_syncretism_load.js` (`CAExpect=blocked`)
+
+The Antiquity Syncretism is not gated, as in 0.10.0. In the Exploration world, Rome gets a legacy-civ choice from it (20261218-220539-w1, passed as `CAExpect=blocked`). After the Exploration transition, America (Persistence) gets a choice again from the Antiquity Syncretism that it completed and used in the Antiquity world (220614-w1, passed as `CAExpect=blocked`).
 
 ### `build_mod.py --disable-rule 6d`, then `distant_land.js` (`CAExpect=blocked`) and `distant_transition.js`
 

@@ -77,7 +77,7 @@ The civic tree has its own Breakthrough of each age. A civ researches it with cu
   Test of Time tree with its civic Breakthrough, and branch trees (Theology, ideologies) keep their
   base-game conditions. The Test of Time civic Syncretism (a legacy civ) also needs the Breakthrough
   tech, and works only in its own world age. See [Civs and ages](civs-and-ages.md#unique-content-civ-abilities-and-civic-trees).
-  Known hole, not fixed in 0.10.0: the Antiquity Syncretism still works in later worlds
+  Up to 0.10.0 the Antiquity Syncretism still worked in later worlds
   ([Legacy civ building](reference/investigations.md#legacy-civ-building)).
 - Why no tech prereq on a civic: the game never opens a prereq that is in another tree. Up to
   version 0.2.1 the first civics of each later age needed the Breakthrough tech, and no civ could ever

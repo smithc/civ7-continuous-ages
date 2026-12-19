@@ -111,10 +111,17 @@ and 12 from the second. The other foreign unique starts were legal legacy-civ it
 after the Breakthrough). Not explained: in the turn-36 save of that game, played as a human, the game refused both
 buildings to Spain.
 
-Planned fix: gate the Antiquity node too, with a copy of its modifier that requires the Antiquity world age. Until
-then, the leak check reports the first form as `KNOWN LIMIT (Legacy civ building, rule 5j)`: a legacy civ's unique
-item, started by a civ after it completed the Antiquity Syncretism again in that world. The second form stays a
-LEAK FAIL.
+**Fix (2026-12-18, for the next version).** Rule 5j gates the Antiquity node too: in the Exploration and Modern
+worlds `NODE_CIVIC_AQ_SYNCRETISM_CHOICE` unlocks `CA_MOD_SYNCRETISM_AQ`, a copy that requires the Antiquity world age,
+so it gives nothing there, at completion or at a load. The Antiquity world keeps the base game's row. A build check
+stops when a re-targeted node still grants the base modifier. Negative control: `--disable-rule aqsync`. The leak
+check's `KNOWN LIMIT (Legacy civ building, rule 5j)` of 0.10.0 is removed: a re-analysis of 20261217-014810-w2 (the
+0.10.0 build) now shows Spain's three starts as LEAK FAIL. Proven 2026-12-18: `aq_syncretism.js` and
+`aq_syncretism_load.js` passed, and both negative controls showed the 0.10.0 behavior
+([scenarios](scenarios.md#aq_syncretismjs-and-aq_syncretism_loadjs)). The default seed-2002 game on the fixed build
+passed with no leak (20261218-215014-w2). That game did not repeat the old one: there Spain reached its Modern civ age,
+so the game alone does not prove the fix. Not covered: the Antiquity attribute civics done again in a later world may give their traditions again (not checked).
+Up to 0.10.0 the leak check reported the first form as that known limit, and the second form as a LEAK FAIL.
 
 ## Race triumph set
 

@@ -27,7 +27,7 @@ automation, and writes `build/iterations/<time>/REPORT.md` with the logs and a c
 | Time-Tested civs from the start (Mughal, Norman, Mongolia, Qing, Inca, Ming): unique units and their base units (rule 2i) | `python iterate.py --suite ContinuousAgesTimeTested.json --fast-test 0.4 --turns 700 --observe NONE --timeout 150` | about 15 min |
 | The default setup: random AI civs, which can come from any age (Time-Tested) | `python iterate.py --suite ContinuousAgesDefault.json --no-fast-test --turns 700 --observe NONE --timeout 150 --expect-transitions 3 --set MapSeed=1001 --set GameSeed=1001` (run several seeds) | about 16 min |
 | The base game in the same setup (control) | add `--control` (the mod's logging and automation test only; most checks then fail) | as the suite |
-| A negative control: a run without a rule, which must fail | add `--disable-rule 2i` (or `6b`, `6c`, `6d`, `meet`, `civic-gate`, `oldres`, `worldproj`, `achieve`, `religion`, `mastery`, `army`, `shadowplot`, `inventory`, `cmdpromo`, `dlccopy`, `worldsys`, `traitlock`, `worlddelete`, `invconvert`, `promoretry`; see `DISABLE_RULES` in `build_mod.py`) | as the suite |
+| A negative control: a run without a rule, which must fail | add `--disable-rule 2i` (or `6b`, `6c`, `6d`, `meet`, `civic-gate`, `oldres`, `worldproj`, `achieve`, `religion`, `mastery`, `army`, `shadowplot`, `inventory`, `cmdpromo`, `dlccopy`, `worldsys`, `traitlock`, `worlddelete`, `aqsync`, `invconvert`, `promoretry`; see `DISABLE_RULES` in `build_mod.py`) | as the suite |
 | Civic tree screen (not an autoplay) | `python ui_test.py --save CA_AQ135` (see [UI test](#ui-test)) | about 2 min |
 | All scenario tests (not an autoplay; needs `build_mod.py --install --checks`) | `python live.py all` (see [Scenarios](scenarios.md#running-the-scenarios)); in parallel workers: `python live.py --worker K --mailbox all --part K/3` for K = 1, 2, 3 (the file channel, [Scenarios](scenarios.md#how-live-tests-work)) | about 1 to 2 min each; the list about 90 min in one worker, about 45 min in 3 |
 | One scenario, or a live game to drive by hand | `python live.py scenario scenarios/meet_distant.js`, or `live.py start`, `wait`, `eval`, `quit`; `--manual` for a normal game without automation | about 1 min |
@@ -63,9 +63,10 @@ A run fails on:
 
 - crashes, database errors or script errors;
 - leaks: a civ that starts, buys or holds content (including units from a transition) of an age it
-  has not entered, or has techs or civics of such an age. One open hole is listed as a known limit, not a leak:
-  a legacy civ's unique item after the civ completed the Antiquity Syncretism again in a later world
-  ([Legacy civ building](investigations.md#legacy-civ-building));
+  has not entered, or has techs or civics of such an age. Up to 0.10.0 one hole was listed as a known limit: a
+  legacy civ's unique item after the Antiquity Syncretism done again in a later world
+  ([Legacy civ building](investigations.md#legacy-civ-building)); rule 5j now gates that node, and such a start is a
+  LEAK FAIL;
 - lost or duplicate military units by class at a transition. With the unit inventory (0.9.0) no known limit absorbs
   a unit off by class;
 - the unit inventory (`INVENTORY FAIL`): a player with no age-end record (`INVREC`), a load that did not use a written

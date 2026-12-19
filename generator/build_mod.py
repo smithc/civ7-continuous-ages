@@ -972,9 +972,14 @@ class WorldBuild:
         # and the later world's data lists that world's legacy civs: Modern legacy buildings came with civ and
         # civic age Exploration (iteration 20261029-170027). So the grant also needs its own world age: one
         # legacy civ per age, from that age's Syncretism, as in the base game.
+        # The Antiquity node too, but only in the later worlds (the Antiquity world keeps the base game's row): its tree
+        # comes back there, and its Syncretism gave a second legacy civ of that world (syncretism_modifiers).
         sync = syncretism_modifiers(self.game)
-        lines += ["-- 5j. Syncretism (legacy civ) of a later age also needs that age's Breakthrough tech, and only in that world age."]
-        for node, base_id, m in sync:
+        lines += ["-- 5j. Syncretism (legacy civ) of a later age also needs that age's Breakthrough tech, and only in that world age.",
+                  "--     The Antiquity Syncretism gives a legacy civ only in the Antiquity world (in a later world its tree comes back)."]
+        for node, base_id, m, age in sync:
+            if age == "AGE_ANTIQUITY" and (self.world == age or "aqsync" in disabled_rules(args)):
+                continue
             lines.append(f"UPDATE ProgressionTreeNodeUnlocks SET TargetType = '{m.get('id')}' "
                          f"WHERE ProgressionTreeNodeType = '{node}' AND TargetType = '{base_id}';")
             defs.append(m)
@@ -1344,11 +1349,15 @@ def tot_reveal_modifiers(game: Path) -> dict[str, tuple[str, str, ET.Element]]:
     return out
 
 
-def syncretism_modifiers(game: Path) -> list[tuple[str, str, ET.Element]]:
-    """(node, modifier id, copy CA_<id>_<age>) for each later age's Test of Time node that unlocks the
-    syncretic choice (EFFECT_PLAYER_GRANT_SYNCRETIC_CHOICE, a legacy civ), with that age's Breakthrough
-    tech and that world age as extra owner requirements. One copy per age: the base modifier is shared
-    by all ages."""
+def syncretism_modifiers(game: Path) -> list[tuple[str, str, ET.Element, str]]:
+    """(node, modifier id, copy CA_<id>_<age>, age) for each age's Test of Time node that unlocks the syncretic
+    choice (EFFECT_PLAYER_GRANT_SYNCRETIC_CHOICE, a legacy civ), with that world age as an extra owner requirement,
+    and for a later age also that age's Breakthrough tech. One copy per age: the base modifier is shared by all
+    ages. The Antiquity copy (Antiquity has no Breakthrough) is used only in the later worlds (rule 5j): there the
+    Antiquity Test of Time tree comes back (its reveal is in the joined civic tree), and its Syncretism, completed
+    again or applied again at a transition load, gave a second legacy civ of that world before the civ's
+    Breakthrough (Spain, the French Empire's Formal Garden 77 turns before its Modern Breakthrough,
+    20261217-011954-w4; 26 starts in the runs of 2026-12-07 to 2026-12-17)."""
     g = "{GameEffects}"
     defs = {}
     for f in sorted((game / "Base" / "modules").glob("*/data/*gameeffects*.xml")):
@@ -1356,7 +1365,7 @@ def syncretism_modifiers(game: Path) -> list[tuple[str, str, ET.Element]]:
             if c.strip_ns(el.tag) == "Modifier" and el.get("effect") == "EFFECT_PLAYER_GRANT_SYNCRETIC_CHOICE":
                 defs.setdefault(el.get("id"), el)
     out = []
-    for age in GATES:
+    for age in AGES:
         for f in sorted((game / "Base" / "modules" / age.lower().replace("_", "-") / "data").glob("progression-trees-*.xml")):
             for table in ET.parse(f).getroot():
                 if c.strip_ns(table.tag) != "ProgressionTreeNodeUnlocks":
@@ -1369,16 +1378,17 @@ def syncretism_modifiers(game: Path) -> list[tuple[str, str, ET.Element]]:
                     m.set("id", f"CA_{mid}_{SHORT[age]}")
                     reqs = ET.Element(f"{g}OwnerRequirements")
                     m.insert(0, reqs)
-                    r = ET.SubElement(reqs, f"{g}Requirement", {"type": "REQUIREMENT_PLAYER_HAS_COMPLETED_PROGRESSION_TREE_NODE"})
-                    ET.SubElement(r, f"{g}Argument", {"name": "ProgressionTreeNodeType"}).text = GATES[age]
-                    ET.SubElement(r, f"{g}Argument", {"name": "MinDepth"}).text = "1"
+                    if age in GATES:
+                        r = ET.SubElement(reqs, f"{g}Requirement", {"type": "REQUIREMENT_PLAYER_HAS_COMPLETED_PROGRESSION_TREE_NODE"})
+                        ET.SubElement(r, f"{g}Argument", {"name": "ProgressionTreeNodeType"}).text = GATES[age]
+                        ET.SubElement(r, f"{g}Argument", {"name": "MinDepth"}).text = "1"
                     # In its own age only: in a later world the kept tree (rule 5i) applied it again at the
                     # load, with that world's legacy civs, a second legacy civ the base game does not give.
                     r = ET.SubElement(reqs, f"{g}Requirement", {"type": "REQUIREMENT_GAME_AGE_TYPE_MATCH"})
                     ET.SubElement(r, f"{g}Argument", {"name": "AgeType"}).text = age
-                    out.append((row.get("ProgressionTreeNodeType"), mid, m))
-    if len(out) != len(GATES):
-        raise SystemExit(f"Expected one Syncretism node per later age, found {[n for n, _, _ in out]} (game patch?)")
+                    out.append((row.get("ProgressionTreeNodeType"), mid, m, age))
+    if sorted(a for *_, a in out) != sorted(AGES):
+        raise SystemExit(f"Expected one Syncretism node per age, found {[(n, a) for n, _, _, a in out]} (game patch?)")
     return out
 
 
@@ -2561,7 +2571,10 @@ RULE_PROOFS = {
     "5e": "civ abilities at the reload (GATEMODS: ABILITY LEAK FAIL)",
     "5f": "techs and civics without their gate (FAIL)",
     "5i": "a Test of Time tree shown early (CIVICGATE FAIL); civic continuity (Persistence suites)",
-    "5j": "legacy-civ items before the Breakthrough tech (LEAK FAIL)",
+    "5j": "legacy-civ items before the Breakthrough tech (LEAK FAIL); aq_syncretism.js (the Antiquity node: no choice in "
+          "the Exploration and Modern worlds, one in the Antiquity world; the world's own Syncretism as the control) and "
+          "aq_syncretism_load.js (no choice again at the Exploration load), negative control --disable-rule aqsync; the "
+          "build check that each re-targeted node grants only its gated copy",
     "6": "deep_ocean_turn.js",
     "6b": "ocean_damage.js",
     "6c": "ocean_land.js (a Scout on the coast enters deep ocean with the Modern Breakthrough, or with Shipbuilding mastered; "
@@ -2625,6 +2638,8 @@ DISABLE_RULES = {"2i": "unique units block their base units again", "6b": "no de
                  "promoretry": "a commander promotion that the game refuses with no reason (before the UI's startup) is lost: its slot is cleared (up to 0.9.0)",
                  "invconvert": "after a civ change the unit inventory restores the first recorded type of a class (up to 0.9.0: a tier-2 Keshig came back as a Heavy Archer)",
                  "traitlock": "units keep the trait lock of an earlier world: no Fleet Commander in the Antiquity world (up to 0.9.0)",
+                 "aqsync": "the Antiquity Syncretism gives a legacy civ in every world: done again in a later world, or "
+                           "applied again at a transition load (up to 0.10.0)",
                  "worlddelete": "types that a world's own data deletes stay deleted: no Squadron, Carrier or Aerodrome Commander "
                                 "in the Antiquity and Exploration worlds (up to 0.10.0)",
                  "meet": "no meeting flag at the Exploration Breakthrough", "civic-gate": "the 0.2.1 civic dead end",
@@ -3501,6 +3516,18 @@ def main() -> None:
             print(f"rule 2p check, world {b.w}, negative control (expected): {len(ws_problems)} problems, for example {ws_problems[:3]}")
         elif ws_problems:
             raise SystemExit(f"world {b.w}, rule 2p: effects of a world system that count outside their own world age: {ws_problems}")
+        # Rule 5j: each Syncretism node that the rule re-targets grants only its gated copy in the built world (an UPDATE
+        # that matches no row would leave the base grant: the Antiquity node in a later world, up to 0.10.0).
+        if not args.control:
+            bad = []
+            for node, mid, m, age in syncretism_modifiers(game):
+                if age == "AGE_ANTIQUITY" and (b.world == age or "aqsync" in disabled_rules(args)):
+                    continue
+                q = "SELECT COUNT(*) FROM ProgressionTreeNodeUnlocks WHERE ProgressionTreeNodeType = ? AND TargetType = ?"
+                if check.db.execute(q, (node, mid)).fetchone()[0] or not check.db.execute(q, (node, m.get("id"))).fetchone()[0]:
+                    bad.append(node)
+            if bad:
+                raise SystemExit(f"world {b.w}, rule 5j: Syncretism nodes that still grant the base modifier, or lack the gated copy: {bad}")
         # Rule 2r's rows are all in the built world, and no reference points at a content type the world lacks. The
         # negative control (--disable-rule worlddelete) must build: its problems are printed. Not on a control build.
         if not args.control:
