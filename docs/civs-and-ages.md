@@ -88,7 +88,7 @@ traits (for example Rome takes the Norman traits), as in the base game. It can t
 civ's unique units, buildings and improvements. A legacy civ is civ content, so the mod gives it
 only when the civ also has the Breakthrough tech of that age. Each Syncretism works only in its own
 world age: an old Test of Time tree stays in later worlds, but its Syncretism does not give a second
-legacy civ there. Up to version 0.2.1 the Test of Time tree was locked, so no civ got a legacy civ. Up
+legacy civ there (you can still research it there, but it gives nothing). Up to version 0.2.1 the Test of Time tree was locked, so no civ got a legacy civ. Up
 to version 0.10.0 the Antiquity Syncretism was not gated: a civ that completed it again in a later
 world, or had it applied again at a transition, could get a second legacy civ of that world before its
 Breakthrough ([Legacy civ building](reference/investigations.md#legacy-civ-building)).

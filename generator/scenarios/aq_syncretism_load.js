@@ -50,9 +50,10 @@ const checks = [];
 const expect = (name, ok, detail = {}) => { checks.push({ name, ok: !!ok, detail }); caLive.log({ scenario: "aq_syncretism_load", phase: 2, name, ok: !!ok, detail }); };
 const KINDS = [[SyncreticChoiceTypes.SYNCRETIC_CHOICE_INFRASTRUCTURE, PlayerOperationTypes.CHOOSE_SYNCRETISM_INFRASTRUCTURE],
   [SyncreticChoiceTypes.SYNCRETIC_CHOICE_UNITS, PlayerOperationTypes.CHOOSE_SYNCRETISM_UNITS]];
-const openList = () => KINDS.flatMap(([kind, op]) => (Game.Unlocks.getSyncreticCivUnlocksForChoice(me, kind) ?? [])
+// Each civ once (a civ is a candidate of both kinds): the record stays under the log's line limit.
+const openList = () => [...new Set(KINDS.flatMap(([kind, op]) => (Game.Unlocks.getSyncreticCivUnlocksForChoice(me, kind) ?? [])
   .filter((c) => Game.PlayerOperations.canStart(me, op, { CivilizationType: c }, false)?.Success)
-  .map((c) => GameInfo.LegacyCivilizationTraits.lookup(c)?.CivilizationType ?? `${c}`));
+  .map((c) => GameInfo.LegacyCivilizationTraits.lookup(c)?.CivilizationType ?? `${c}`)))];
 const syncCiv = () => { try { return GameInfo.Civilizations.lookup(P.Identity.getSyncreticCivType())?.CivilizationType ?? null; } catch (e) { return `${e}`; } };
 const world = GameInfo.Ages.lookup(Game.age)?.AgeType;
 const civ = GameInfo.Civilizations.lookup(P.civilizationType)?.CivilizationType ?? null;

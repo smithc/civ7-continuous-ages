@@ -102,7 +102,7 @@ version before.
 | [Settlement cap](reference/investigations.md#settlement-cap) | The cap rises again at each transition (U-CAP-AGAIN). Open: other sources than the tech and civic unlocks. |
 | [Mastery values](reference/investigations.md#mastery-values) | Rule 2n: some modifier values and the civ-tree rows are not tested in a game. |
 | [AI after debug grants](reference/investigations.md#ai-after-debug-grants) | A crash when the AI plays a civ with many granted nodes, in a test setup only. The cause is not known. |
-| [Legacy civ building](reference/investigations.md#legacy-civ-building) | A civ that keeps its civ can get a second legacy civ in a later world, with its unique buildings, before its Breakthrough: the Antiquity Syncretism was not gated (a hole in rule 5j, up to 0.10.0). Fixed on main for the next version. |
+| [Legacy civ building](reference/investigations.md#legacy-civ-building) | Up to 0.10.0 a civ that kept its civ could get a second legacy civ in a later world, with its unique buildings, before its Breakthrough (rule 5j's Antiquity node was not gated). Fixed in 0.11.0. Since then the Antiquity Syncretism civic, which comes back in later worlds, costs culture there and gives nothing. Open: Antiquity attribute civics done again in a later world (their traditions are not checked); the first case of 2026-11-07 (a legacy civ chosen in the Antiquity world). |
 | [Race triumph set](reference/investigations.md#race-triumph-set) | A shared requirement set can give a race triumph at world start. Not tested with a Race on. |
 | [AI triumphs](reference/investigations.md#ai-triumphs) | The scenarios test slot 0. No AI completed a project early in the game that was checked. |
 | [Military resource balance](reference/investigations.md#military-resource-balance) | Kept Iron and Salt keep their combat and production effects in later worlds. The effect on balance is not measured. |
@@ -112,6 +112,12 @@ Hangs and crashes of test games come from the base game; see [Hangs and crashes 
 games](reference/tools.md#hangs-and-crashes-in-test-games).
 
 ## Ideas not built
+
+- **Two whole-game checks (for the version after 0.11.0; the user's choice, 2026-12-18).** (1) Each Syncretism civ
+  choice in `RandCalls.csv` follows a completed Syncretism node that is valid in that world (`Game_Gossip.csv`): the
+  world's own node past the gate, the Antiquity node only in the Antiquity world. Today the leak check sees a wrong
+  choice only when the AI builds a legacy civ's item. (2) Aerodrome Commanders equal Airfields per player at each age
+  end (the `UNITS` and `CONS` records have the data).
 
 - **Cheap re-research for U-CIVTREE.** One modifier per Antiquity civ tree, with a large research
   speed-up (`EFFECT_PLAYER_ADJUST_PROGRESSION_TREE_EFFICIENCY`) for civs past the Exploration

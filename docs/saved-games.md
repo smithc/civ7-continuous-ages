@@ -7,7 +7,7 @@ Each section says what a load test showed and what is inferred but not tested.
 
 | Upgrade | What to expect |
 | --- | --- |
-| [From 0.10.0 to the next version](#from-0100-to-the-next-version) | Squadron and Carrier Commanders can be trained at the load. An Airfield built before the update in an earlier world gets no Aerodrome Commander; a new Airfield does. |
+| [From 0.10.0 to the next version](#from-0100-to-the-next-version) | Squadron and Carrier Commanders can be trained at the load. An Airfield built before the update in an earlier world gets no Aerodrome Commander. The Antiquity Syncretism gives no legacy civ in a later world; a legacy civ already taken stays. |
 | [From 0.9.0 to 0.10.0](#from-090-to-0100) | The Fleet Commander fix applies at the load, also for a civ that already has Astronomy (tested with a save made with the rules of 0.9.0). |
 | [From 0.8.0 to 0.9.0](#from-080-to-090) | The unit inventory starts at the next age end; the DLC copies apply at the load. Five 0.8.0 saves loaded and played 20 turns. |
 | [From 0.7.0 to 0.8.0](#from-070-to-080) | 0.8.0 applies the Distant Lands change when a 0.7.0 save loads. |
@@ -21,15 +21,23 @@ Each section says what a load test showed and what is inferred but not tested.
 ## From 0.10.0 to the next version
 
 Not released yet. Rule 2r adds the rows of the Squadron, Carrier and Aerodrome Commanders to the Antiquity and
-Exploration worlds; no saved id is removed (`tools/savecompat.py --old <the published 0.10.0 zip>`, 2026-12-18:
-compatible, 28 rows added per earlier world). A game saved with 0.10.0 gets the types when it loads: in
+Exploration worlds and removes 2 Civilopedia page excludes there; rule 5j re-targets one unlock row of the Antiquity
+Syncretism and adds one modifier in the Exploration and Modern worlds. No saved id is removed
+(`tools/savecompat.py --old <the published 0.10.0 zip>`, 2026-12-18, on the candidate with both rules: compatible). A
+game saved with 0.10.0 gets the types when it loads: in
 `update_0100.js` a civ that got the Modern Breakthrough, Flight and Mobilization in the Exploration world before the
 update can train both commanders after the load (20261218-191736-w1; the save from `make_save_0100.js`, 191534-w1).
 The Airfield that it bought before the update stays without an Aerodrome Commander, also after a turn: the Airfield
-grants its commander once, when it is built, and that grant ran when the type did not exist (same run). The autoplay
-runs of 0.9.0 and 0.10.0 show that such an Airfield gets none after the Modern transition either. An Airfield built
-after the update gives its commander. The mod does not repair the old Airfields (decided 2026-12-18: a repair at the
-load would need a script that makes a static unit for its building, which is not tested, for a one-time loss).
+grants its commander once, when it is built, and that grant ran when the type did not exist (same run). In the
+autoplay runs of 0.9.0 and 0.10.0, no such Airfield had a commander at the Modern start ([evidence](reference/mechanics.md#content-locked-by-civ-age)).
+A new Airfield gives its commander in a new game (`modern_commanders.js`); in an updated save this is inferred, not
+tested (`update_0100.js` buys no new Airfield). The mod does not repair the old Airfields (decided 2026-12-18: a repair
+at the load would need a script that makes a static unit for its building, which is not tested, for a one-time loss).
+
+Rule 5j: after the load, the Antiquity Syncretism gives no legacy civ in a later world (the row is read at each load;
+`aq_syncretism_load.js` tests it at a transition load, not at an update). Inferred, not tested: a legacy civ that a
+civ already took from it under 0.10.0 stays, and a choice that was already open when the game was saved stays open
+until it is used or the world changes (the modifier was already attached).
 
 ## From 0.9.0 to 0.10.0
 

@@ -801,6 +801,8 @@ class WorldBuild:
             for t, kind, src, rows in restore:
                 lines += [f"--     {t} ({kind}), rows of the {NAME[src]} data: " + ", ".join(f"{tb} {len(r)}" for tb, r in sorted(rows.items()))]
                 lines += restore_sql(t, rows)
+            lines += ["--     Their Civilopedia pages, which this world's data hides (civilopedia-antiquity.xml, -exploration.xml), show again."]
+            lines += [f"DELETE FROM CivilopediaPageExcludes WHERE PageID = '{t}';" for t, *_ in restore]
         # (Removed: rule 2h, which locked each later-age civ behind its age's Breakthrough so that a civ
         # behind its gate would keep its civ. The AI then took a locked civ or a civ of another age
         # (Persia -> Nepal, a Modern civ, in the Exploration world; iterations 20261025-040432, 043636).)
@@ -1732,20 +1734,31 @@ RESTORE_EXTRA_TABLES = {"Unit_TransitionRetains"}
 def cascade_rows(sim: c.Simulator, type_: str) -> dict[str, list[dict]]:
     """{table: [row]}: the rows that the schema's delete triggers remove with the Types row of type_ (the rows keyed by
     it: Units, Unit_Stats, TypeTags, ...), found by deleting it in a copy of the database. Hash columns are left out
-    (the insert triggers fill them)."""
+    (the insert triggers fill them). A BOOLEAN value that the simulator keeps as text ('TRUE': base-standard's
+    WMDCapable="TRUE") becomes 1 or 0, as the game's XML loader stores it. The build stops when the delete changes rows
+    without removing them (an ON DELETE SET NULL trigger): the restore would not put such a value back."""
     copy_db = sqlite3.connect(":memory:")
     sim.db.backup(copy_db)
     tables = [n for (n,) in copy_db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
     count = lambda db, n: db.execute(f'SELECT COUNT(*) FROM "{n}"').fetchone()[0]
     before = {n: count(copy_db, n) for n in tables}
+    changes = copy_db.total_changes
     copy_db.execute("DELETE FROM Types WHERE Type = ?", (type_,))
+    changed = copy_db.total_changes - changes  # rows deleted, updated or inserted, by the statement and its triggers
+    deleted = sum(before[n] - count(copy_db, n) for n in tables)
+    if changed != deleted:
+        raise SystemExit(f"rule 2r: deleting {type_} changes {changed - deleted} row(s) without removing them (a SET NULL "
+                         f"trigger?): the restore would not put those values back (review the case)")
     out = {}
     for n in tables:
         if count(copy_db, n) == before[n]:
             continue
-        cols = [r[1] for r in copy_db.execute(f'PRAGMA table_info("{n}")')]
+        info = list(copy_db.execute(f'PRAGMA table_info("{n}")'))
+        cols = [r[1] for r in info]
+        boolean = {r[1] for r in info if (r[2] or "").upper() == "BOOLEAN"}
+        value = lambda k, v: ({"true": 1, "false": 0}.get(v.lower(), v) if k in boolean and isinstance(v, str) else v)
         gone = set(sim.db.execute(f'SELECT * FROM "{n}"')) - set(copy_db.execute(f'SELECT * FROM "{n}"'))
-        out[n] = [{k: v for k, v in zip(cols, r) if k != "Hash"} for r in sorted(gone, key=repr)]
+        out[n] = [{k: value(k, v) for k, v in zip(cols, r) if k != "Hash"} for r in sorted(gone, key=repr)]
     copy_db.close()
     return out
 
@@ -1823,9 +1836,11 @@ def restore_sql(type_: str, rows: dict[str, list[dict]]) -> list[str]:
 
 def check_restored_types(sim: c.Simulator, world: str, restored: list[tuple[str, str, str, dict]]) -> list[str]:
     """Rule 2r's build check: every row that the rule restores is in the built world (a row lost to a conflict or a
-    later delete would leave the unit half defined). Returns the problems."""
+    later delete would leave the unit half defined), and no Civilopedia exclude hides its page. Returns the problems."""
     problems = []
     for t, _kind, _src, rows in restored:
+        if sim.db.execute("SELECT 1 FROM CivilopediaPageExcludes WHERE PageID = ?", (t,)).fetchone():
+            problems.append(f"{t}: CivilopediaPageExcludes still hides its page")
         for tb, rs in rows.items():
             for r in rs:
                 cond = " AND ".join(f'"{k}" IS ?' for k in r)
@@ -2561,8 +2576,10 @@ RULE_PROOFS = {
           "army_transition.js CAFleet=1 in the Antiquity world (ships, level and promotions kept across the transition)",
     "2r": "modern_commanders.js (in the Exploration and Antiquity worlds a Modern civ with Flight and Mobilization trains "
           "Squadron and Carrier Commanders, and its Airfield gives an Aerodrome Commander; the Modern world as the "
-          "reference); negative control --disable-rule worlddelete (the types do not exist: CAExpect=blocked passes "
-          "there); the build checks check_restored_types and named_absent_types",
+          "reference); update_0100.js (a game saved with the rules of 0.10.0: both commanders can be trained after the "
+          "load; an Airfield built before the update gets no Aerodrome Commander); negative control --disable-rule "
+          "worlddelete (the types do not exist: CAExpect=blocked passes there); the build checks check_restored_types "
+          "(also: no Civilopedia exclude of a restored type) and named_absent_types",
     "3": "GOV-AGE (a government of another age: FAIL)",
     "4": "test setting",
     "5": "meet_distant.js (meeting flag); deep_ocean_turn.js and ocean_damage.js (ocean travel); BUILD and GATE (reports)",

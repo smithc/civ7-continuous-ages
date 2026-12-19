@@ -37,7 +37,11 @@ if (blocked) expect("the three commander types do not exist in this world (build
 else expect("the three commander types exist in this world", data.types[SQ] && data.types[CA] && data.types[AE], data);
 
 const sq0 = caLive.canTrain(SQ), ca0 = caLive.canTrain(CA);
-expect("behind the gate: no Squadron or Carrier Commander", !sq0.ok && !sq0.queryOk && !ca0.ok && !ca0.queryOk, { sq0, ca0 });
+const spawnRefusal = (r) => (r.reasons ?? []).some((x) => /spawn/i.test(`${x}`));
+// The gate shows only on the Carrier Commander. The Squadron Commander needs an Airfield to spawn, and Flight unlocks
+// both, so its refusal here is "No suitable location to spawn this Unit." (20261218-190629-w1), not its unlock.
+expect("behind the gate: the Carrier Commander is refused, and not for a spawn location", !ca0.ok && !ca0.queryOk && !spawnRefusal(ca0), { ca0 });
+expect("behind the gate: no Squadron Commander (no gate proof: its Airfield needs the same tech)", !sq0.ok && !sq0.queryOk, { sq0 });
 
 // The gates and techs. In the Antiquity world the Exploration Breakthrough comes first (each Breakthrough needs the one before).
 const grants = {};

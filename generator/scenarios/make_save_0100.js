@@ -1,5 +1,5 @@
-// Makes the save CA_UPD0100_EX for update_0100.js (manual: run it with a build that has the rules of 0.10.0 for the
-// Modern commanders, that is build_mod.py --install --checks --disable-rule worlddelete; suite ContinuousAgesLive.json
+// Makes the save CA_UPD0100_EX for update_0100.js (its entry in scenarios.json comes just before update_0100.js; a build
+// with the rules of 0.10.0 for the Modern commanders: build_mod.py --install --checks --disable-rule worlddelete; suite ContinuousAgesLive.json
 // --set Player0Civ=CIVILIZATION_TONGA --set StartAge=AGE_EXPLORATION; see docs/reference/scenarios.md). Slot 0 (Tonga, a
 // coastal capital) has its Modern Breakthrough, Flight and Mobilization in the Exploration world and has bought an
 // Airfield; the three commander types do not exist, so the Airfield gave no Aerodrome Commander, as in 0.10.0

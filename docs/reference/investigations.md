@@ -86,7 +86,8 @@ civic records name Mexico's nodes (`MEXICO_ORIGINS`, `MEXICO_RENAISSANCE`) from 
 likely its Antiquity Syncretism gave it Mexico, a Modern civ, as its legacy civ. The building is unlocked by a
 civic of Mexico's own tree (`NODE_CIVIC_MO_MEXICO_PLANES_POLITICOS`). Cause not proven; the 0.5.0 rules do not
 touch this path (the same suite passed in 0.4.0 with another game). Next: a scenario with a Time-Tested civ and
-that legacy choice.
+that legacy choice. The fix of 0.11.0 (below) does not explain this case: the choice came in the Antiquity world,
+where the node keeps the base game's grant. Still open.
 
 **A second case: a hole in rule 5j (2026-12-06, not fixed in 0.9.0).** In the default-setup run 20261206-231242-w3
 (seed 1001), Hawaii (Jose Rizal, civ age Exploration, civic age Modern, kept its civ) started Siam's unique
@@ -98,8 +99,8 @@ second needs the Modern tech Breakthrough. Which grant gave Siam, and why the ga
 (likely the first). Other cross-civ unique items in that run have the same route (Iceland's Thing for Rome, Chola's
 Kalam for Maurya). The test report's LEAK FAIL is rule 5j's proof, and it is right.
 
-**Cause found (2026-12-17, offline; not fixed in 0.10.0).** Rule 5j gates only the Exploration and Modern
-Syncretism nodes (`syncretism_modifiers()` in `build_mod.py` loops over `GATES`). The Antiquity Test of Time tree
+**Cause found (2026-12-17, offline; not fixed in 0.10.0).** Rule 5j gated only the Exploration and Modern
+Syncretism nodes (`syncretism_modifiers()` in `build_mod.py` looped over `GATES`). The Antiquity Test of Time tree
 comes back in later worlds (rule 5i), and its Syncretism node still unlocks the base `MOD_SYNCRETISM`, which has no
 requirement. Two forms: the civ completes the node again in a later world, or the game applies the completed node
 again at a transition load (an AI choice on the world's turn 1). Third case, run 20261217-011954-w4 (seed 2002, the
@@ -111,7 +112,7 @@ and 12 from the second. The other foreign unique starts were legal legacy-civ it
 after the Breakthrough). Not explained: in the turn-36 save of that game, played as a human, the game refused both
 buildings to Spain.
 
-**Fix (2026-12-18, for the next version).** Rule 5j gates the Antiquity node too: in the Exploration and Modern
+**Fix (2026-12-18, in 0.11.0).** Rule 5j gates the Antiquity node too: in the Exploration and Modern
 worlds `NODE_CIVIC_AQ_SYNCRETISM_CHOICE` unlocks `CA_MOD_SYNCRETISM_AQ`, a copy that requires the Antiquity world age,
 so it gives nothing there, at completion or at a load. The Antiquity world keeps the base game's row. A build check
 stops when a re-targeted node still grants the base modifier. Negative control: `--disable-rule aqsync`. The leak
@@ -119,8 +120,13 @@ check's `KNOWN LIMIT (Legacy civ building, rule 5j)` of 0.10.0 is removed: a re-
 0.10.0 build) now shows Spain's three starts as LEAK FAIL. Proven 2026-12-18: `aq_syncretism.js` and
 `aq_syncretism_load.js` passed, and both negative controls showed the 0.10.0 behavior
 ([scenarios](scenarios.md#aq_syncretismjs-and-aq_syncretism_loadjs)). The default seed-2002 game on the fixed build
-passed with no leak (20261218-215014-w2). That game did not repeat the old one: there Spain reached its Modern civ age,
-so the game alone does not prove the fix. Not covered: the Antiquity attribute civics done again in a later world may give their traditions again (not checked).
+passed with no leak (20261218-215014-w2), and it shows the fix in whole-game logs: Abbasid (Modern turn 4) and Spain
+(Modern turn 30, civ age Exploration until turn 60) completed the Antiquity Syncretism again (`Game_Gossip.csv`), and
+no Syncretism civ choice followed (`RandCalls.csv`: choices only on Modern turns 29, 95 and 103, after Modern
+Syncretism completions; none on Exploration turn 1). In the 0.10.0 run 014810-w2 a choice followed each such
+completion. In later worlds the Antiquity Syncretism civic now costs culture and gives nothing (a known limit; the user
+chose not to lock it, 2026-12-18). Not covered: the Antiquity attribute civics done again in a later world may give
+their traditions again (not checked).
 Up to 0.10.0 the leak check reported the first form as that known limit, and the second form as a LEAK FAIL.
 
 ## Race triumph set

@@ -200,12 +200,23 @@ triggers then delete every row keyed by them). The joined tree still had their M
 and the Airfield, whose `MOD_AERODROME_SETUP_COMMANDER` grants an Aerodrome Commander. Up to version 0.10.0 a civ past
 its Modern Breakthrough could not train a Squadron or Carrier Commander while the world was in Antiquity or
 Exploration, and its Airfield gave no Aerodrome Commander (a player report of 2026-12-18; `modern_commanders.js` on
-the build without the rule). Such an Airfield did not give its commander later either: in 9 player-games of the 0.9.0
-and 0.10.0 autoplay runs, the 12 Airfields built in the Exploration world gave none, also after the Modern transition.
+the build without the rule). Such an Airfield did not give its commander later either: in the 0.9.0 and 0.10.0
+autoplay runs, 9 player-games built 12 Airfields in the Exploration world, and none gave a commander at the Modern
+start. At the Modern end, in 8 of the 9, the commanders equal the Airfields built in the Modern world (for example
+20261206-225302-w3, player 5: 4 Airfields, 2 of them from the Exploration world, 2 commanders); the 9th had lost its
+Exploration Airfield (20261207-000921-w5, player 3). With the rule, an AI Airfield built in the Exploration world
+gave its commander, and it crossed the Modern transition (20261218-215014-w2: Abbasid, civ age Modern, finished an
+Airfield on Exploration turn 122 and had one Aerodrome Commander at the Exploration end, the Modern start and the
+Modern end). The rule also makes the Modern Trans-Oceanic Flight project's reward (a Squadron Commander,
+`MOD_TRANS_OCEANIC_FLIGHT_REWARD_FROM_PROJECT`) possible in the earlier worlds; not tested.
+Rule 2r also deletes the Civilopedia page excludes of the restored types (`civilopedia-antiquity.xml`,
+`civilopedia-exploration.xml` hide the Squadron and Aerodrome Commander pages), and writes a BOOLEAN value as 1 or 0
+(the simulator keeps base-standard's `WMDCapable="TRUE"` as text; the game's XML loader stores 1).
 Rule 2r finds each content type that a file of the world's own load inserts and the same load deletes, while another
 world's base data has it, and inserts again the rows that the delete removed (from the nearest such world, without
 DLC; 28 rows per world today). With all DLC it finds only these three, in the Antiquity and Exploration worlds. The
-build checks that every restored row is in the built world, and stops when a world names a content type that it lacks
+build checks that every restored row is in the built world and that no page exclude remains, stops when the delete
+changes a row without removing it (a SET NULL trigger, which the restore would not undo), and stops when a world names a content type that it lacks
 (an unlock row, any other column, a GameEffects argument). `tools/worldaccount.py` lists every row that a world's own
 data deletes or changes against another world: on game 1.5.1.41 the other changes are world baselines of shared items
 (Palace and City Hall yields, resource classes, Migrant moves, Ruins in the Modern world).
