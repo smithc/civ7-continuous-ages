@@ -193,6 +193,23 @@ to version 0.9.0 the trait lock stayed, so no civ could train a Fleet Commander 
 same unit without it. The generator finds the units in the game data; with all DLC it finds only the Fleet Commander
 in the Antiquity world. Yi Sun-sin keeps his own unlock at Discipline, which names his trait in its row.
 
+**Types deleted by an earlier world (rule 2r).** The second way the base game keeps a later unit out of an earlier
+world: `base-standard/data/units.xml` defines the Squadron, Carrier and Aerodrome Commanders for every world, and
+`age-antiquity/data/units.xml` and `age-exploration/data/units.xml` delete their types (lines 4-6; the schema's
+triggers then delete every row keyed by them). The joined tree still had their Modern unlocks (Flight, Mobilization)
+and the Airfield, whose `MOD_AERODROME_SETUP_COMMANDER` grants an Aerodrome Commander. Up to version 0.10.0 a civ past
+its Modern Breakthrough could not train a Squadron or Carrier Commander while the world was in Antiquity or
+Exploration, and its Airfield gave no Aerodrome Commander (a player report of 2026-12-18; `modern_commanders.js` on
+the build without the rule). Such an Airfield did not give its commander later either: in 9 player-games of the 0.9.0
+and 0.10.0 autoplay runs, the 12 Airfields built in the Exploration world gave none, also after the Modern transition.
+Rule 2r finds each content type that a file of the world's own load inserts and the same load deletes, while another
+world's base data has it, and inserts again the rows that the delete removed (from the nearest such world, without
+DLC; 28 rows per world today). With all DLC it finds only these three, in the Antiquity and Exploration worlds. The
+build checks that every restored row is in the built world, and stops when a world names a content type that it lacks
+(an unlock row, any other column, a GameEffects argument). `tools/worldaccount.py` lists every row that a world's own
+data deletes or changes against another world: on game 1.5.1.41 the other changes are world baselines of shared items
+(Palace and City Hall yields, resource classes, Migrant moves, Ruins in the Modern world).
+
 **DLC content of other ages (rule 2o, version 0.9.0).** The content of the other ages comes from the DLC too, not
 only from the base game. Each DLC group of another age is copied into its own action group of the world, which loads
 only when the DLC is in use (`ModInUse`), together with each DLC that the group's own condition names. So a game sees

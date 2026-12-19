@@ -202,6 +202,7 @@ changed after it. Reason: on 2026-11-07 a failed install went unseen, and a nega
 
 - [rule_2i.js](#rule_2ijs)
 - [fleet_commander.js](#fleet_commanderjs)
+- [modern_commanders.js](#modern_commandersjs)
 - [overbuild.js](#overbuildjs)
 - [overbuild_transition.js](#overbuild_transitionjs)
 - [meet_distant.js](#meet_distantjs)
@@ -255,6 +256,14 @@ Rule 2i: before its Breakthrough a civ trains the base unit that its unique unit
 **Setup.** Tonga (a coastal capital); Antiquity and Exploration worlds
 
 Rule 2q (a player report of 2026-12-15). Behind the gate the Fleet Commander cannot be trained, and the civ's own Antiquity warship can (control: the capital is on the coast; Tonga's Kalia replaces the Galley). Then the Exploration Breakthrough and Astronomy are granted, and the Fleet Commander can be trained. Antiquity world: 20261215-121305-w1 (the unit has no trait); Exploration world, the reference: 121347-w1. On 0.9.0 the last step failed: the unit was not even listed (20261215-101623-w1). `CAExpect=blocked` expects the refusal (the negative control).
+
+## modern_commanders.js
+
+[modern_commanders.js](../../generator/scenarios/modern_commanders.js)
+
+**Setup.** Tonga (a coastal capital); Exploration, Antiquity and Modern worlds
+
+Rule 2r (a player report of 2026-12-18). The three commander types exist in the world. Behind the gate no Squadron or Carrier Commander can be trained. Then the Breakthroughs, Flight and Mobilization are granted; the Battleship can be trained (control: the capital is on the coast). An Airfield is bought in the capital. Then the Squadron and Carrier Commanders can be trained, the Airfield gives an Aerodrome Commander at once (on its tile), and a Biplane can be trained. Exploration world: 20261218-190629-w1; Antiquity world: 190715-w1; Modern world, the reference: 190754-w1. `CAExpect=blocked` expects the 0.10.0 result: no type, neither commander after the grants, no Aerodrome Commander (the negative control). On that build the Biplane could still be trained (20261218-191105-w1): aircraft do not need the Aerodrome Commander to be trained.
 
 ## overbuild.js
 
@@ -557,6 +566,14 @@ Rule 2n in a game **updated from 0.5.1** during a world age (suite `ContinuousAg
 
 Rule 2q in a game **updated from 0.9.0** (suite `ContinuousAgesLiveLoad.json`, save `CA_UPD090_AQ`, the default checks build). In the save, Tonga got its Exploration Breakthrough and Astronomy in the Antiquity world before the update, and the Fleet Commander was locked. Nothing is granted after the load. Controls: the save loaded, with the Breakthrough and Astronomy. Tests: the Fleet Commander has no trait, it can be trained, and its build order enters the capital's queue (control: the Kalia, the same way). Passed: 20261215-174443-w1. The same save on `--disable-rule traitlock` failed (20261215-172428-w1: the trait stayed, and the unit was not listed). A build with `--disable-rule traitlock --checks` has the same data files as the published 0.9.0 zip, byte for byte; only the modinfo and `ui/ca-civ-age.js` differ. A purchase does not work as the test: in this save the game refuses to buy any ship in the capital, also the Kalia, with "No suitable location to spawn this Unit." (20261215-172707-w1, 174052-w1). The base game does the same (see [ship_purchase.js](#ship_purchasejs)).
 
+## update_0100.js
+
+[update_0100.js](../../generator/scenarios/update_0100.js)
+
+**Setup.** `CA_UPD0100_EX`: `make_save_0100.js` with `--disable-rule worlddelete` (the rules of 0.10.0), the entry before it in the list (`after`)
+
+Rule 2r in a game **updated from 0.10.0** (suite `ContinuousAgesLiveLoad.json`, the default checks build). In the save, Tonga got its Modern Breakthrough, Flight and Mobilization in the Exploration world before the update and bought an Airfield, which gave no Aerodrome Commander. Nothing is granted after the load. Controls: the save loaded, with the nodes and the Airfield. Tests: the three types exist, and the Squadron and Carrier Commanders can be trained. Known case: the Airfield from before the update has no Aerodrome Commander, also after a turn. Passed: 20261218-191736-w1. The first form of the scenario wanted the commander and failed on the same save (191625-w1). No suite parameter: a `--set` key of the load suite goes into its `LoadGame` test.
+
 ## ship_purchase.js
 
 [ship_purchase.js](../../generator/scenarios/ship_purchase.js)
@@ -572,6 +589,14 @@ Not in the list. Slot 0 gets Sailing and buys its Kalia with gold, on turn 3 and
 **Setup.** Tonga; `--disable-rule traitlock`
 
 Not a test (not in the list): makes `CA_UPD090_AQ` for `update_090.js` with the rules of 0.9.0 for the Fleet Commander. Its checks: the trait lock is in the data, an Antiquity warship can be trained (a coastal capital), and after the Exploration Breakthrough and Astronomy the Fleet Commander is still refused. Then it saves. Passed: 20261215-172344-w1.
+
+## make_save_0100.js
+
+[make_save_0100.js](../../generator/scenarios/make_save_0100.js)
+
+**Setup.** Tonga, the Exploration world; `--disable-rule worlddelete`
+
+Makes `CA_UPD0100_EX` for `update_0100.js` with the rules of 0.10.0 for the Modern commanders. In the list, as the entry before `update_0100.js`. Its checks: no commander type in the data, the Modern Breakthrough, Flight and Mobilization granted, an Airfield bought, and no Aerodrome Commander after a turn. Then it saves. Passed: 20261218-191534-w1.
 
 ## make_save_051.js
 
@@ -691,6 +716,10 @@ No DLC content of other ages is copied (as 0.8.0). These controls ran on the bra
 
 The Fleet Commander keeps its Antiquity trait lock, as in 0.9.0: after the Exploration Breakthrough and Astronomy it is still refused (20261215-121718-w1, passed as `CAExpect=blocked`). The default form failed on the 0.9.0 build for the same reason (20261215-101623-w1). `update_090.js` on this build
 failed too (20261215-172428-w1): a civ that got Astronomy before the update still cannot train the Fleet Commander.
+
+### `build_mod.py --disable-rule worlddelete`, then `modern_commanders.js` (`CAExpect=blocked`)
+
+The three commander types are not in the Exploration world, as in 0.10.0: after the Modern Breakthrough, Flight and Mobilization neither commander can be trained, and the bought Airfield gives no Aerodrome Commander (20261218-191105-w1, passed as `CAExpect=blocked`). The build's check `named_absent_types` names all three types in the Antiquity and Exploration worlds on this build (printed, not fatal); on the normal build it stops the build.
 
 ### `build_mod.py --disable-rule 6d`, then `distant_land.js` (`CAExpect=blocked`) and `distant_transition.js`
 

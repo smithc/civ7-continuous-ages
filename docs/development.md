@@ -152,5 +152,9 @@ six-worker default.
      the DLC that its own condition names, and `check_dlc_scope` checks it.
    If the build stops in `dlc_gate`, a DLC group has a condition form that the copies do not handle yet (only the
    age conditions, `ModInUse`, and `any="true"` without `ModInUse` are handled): add the form to `dlc_gate`.
-5. Compare the new build with the last release (the files of its zip) and read the changes, then run the three-age
+5. Run `python tools/worldaccount.py` (about 3 minutes). It lists what each world's own data deletes or changes of
+   another world's content (rules 2q and 2r handle the two known forms) and fails when a deleted content type is
+   still named. Read its part 2 against the last release: a new row there can be a new lock. The build itself stops
+   with "content types that this world lacks but still names" for the case of part 1.
+6. Compare the new build with the last release (the files of its zip) and read the changes, then run the three-age
    test and the release set.

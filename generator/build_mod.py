@@ -25,6 +25,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import time
@@ -790,6 +791,16 @@ class WorldBuild:
             lines += ["", "-- 2q. A unit that the base game locks with a trait only in an earlier world (the Fleet Commander in",
                       "--     the Antiquity world) has no trait lock: its later age's unlock in the joined tree opens it."]
             lines += [f"UPDATE Units SET TraitType = NULL WHERE UnitType = '{u}' AND TraitType = '{t}';" for u, t in locks]
+        # world_deleted_types: the second way the base game keeps a unit out of an earlier world. Before rule 2c, whose
+        # retain rows then cover the restored units too.
+        restore = [] if "worlddelete" in disabled_rules(args) else self.deleted_types
+        if restore:
+            lines += ["", "-- 2r. A type that this world's own data deletes while another world defines it (the Squadron, Carrier and",
+                      "--     Aerodrome Commanders: base-standard defines them, the Antiquity and Exploration data delete them) is",
+                      "--     defined again with its rows from that world: its unlocks in the joined tree (and the Airfield's grant) work."]
+            for t, kind, src, rows in restore:
+                lines += [f"--     {t} ({kind}), rows of the {NAME[src]} data: " + ", ".join(f"{tb} {len(r)}" for tb, r in sorted(rows.items()))]
+                lines += restore_sql(t, rows)
         # (Removed: rule 2h, which locked each later-age civ behind its age's Breakthrough so that a civ
         # behind its gate would keep its civ. The AI then took a locked civ or a civ of another age
         # (Persia -> Nepal, a Modern civ, in the Exploration world; iterations 20261025-040432, 043636).)
@@ -1703,6 +1714,151 @@ def world_trait_locks(sims: dict) -> dict[str, list[tuple[str, str]]]:
     return out
 
 
+# Rule 2r: the rows of a deleted type that the restore copies. Content tables (classification.py) and the transition
+# retains (rule 2c adds them for every unit anyway); a cascade row in another table is left out and printed.
+RESTORE_EXTRA_TABLES = {"Unit_TransitionRetains"}
+
+
+def cascade_rows(sim: c.Simulator, type_: str) -> dict[str, list[dict]]:
+    """{table: [row]}: the rows that the schema's delete triggers remove with the Types row of type_ (the rows keyed by
+    it: Units, Unit_Stats, TypeTags, ...), found by deleting it in a copy of the database. Hash columns are left out
+    (the insert triggers fill them)."""
+    copy_db = sqlite3.connect(":memory:")
+    sim.db.backup(copy_db)
+    tables = [n for (n,) in copy_db.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+    count = lambda db, n: db.execute(f'SELECT COUNT(*) FROM "{n}"').fetchone()[0]
+    before = {n: count(copy_db, n) for n in tables}
+    copy_db.execute("DELETE FROM Types WHERE Type = ?", (type_,))
+    out = {}
+    for n in tables:
+        if count(copy_db, n) == before[n]:
+            continue
+        cols = [r[1] for r in copy_db.execute(f'PRAGMA table_info("{n}")')]
+        gone = set(sim.db.execute(f'SELECT * FROM "{n}"')) - set(copy_db.execute(f'SELECT * FROM "{n}"'))
+        out[n] = [{k: v for k, v in zip(cols, r) if k != "Hash"} for r in sorted(gone, key=repr)]
+    copy_db.close()
+    return out
+
+
+def world_deleted_types(game: Path, sims: dict) -> dict[str, list[tuple[str, str, str, dict]]]:
+    """Rule 2r: {world: [(type, kind, source world, {table: [row]})]} for each content type (classification.py) that a
+    file of the world's own load inserts and the same load deletes again, while another world's base data keeps it.
+    The base game keeps such a type out of an earlier world this way: base-standard/data/units.xml defines the Squadron,
+    Carrier and Aerodrome Commanders for every world, and age-antiquity/data/units.xml:4-6 and
+    age-exploration/data/units.xml:4-6 delete them. The joined tree still has their Modern unlocks (Flight,
+    Mobilization; the Airfield's grant), so a civ ahead of the world could not train or get them (player report of
+    2026-12-18). The rows come from the nearest world that defines the type, without DLC: a DLC's own rows for the
+    type are left out (they would need the DLC's gate), and a type that only a DLC defines stops the build (review such
+    a case first). The second form of rule 2q's question (a trait lock); tools/worldaccount.py lists both forms.
+    sims: the base game with DLC (no mod) per age."""
+    mods = c.load_base_modules(game, include_dlc=True)
+    types = {a: dict(sims[a].db.execute("SELECT Type, Kind FROM Types")) for a in AGES}
+    plain = {}
+    out = {}
+    for age in AGES:
+        inserted = {}
+        for path in c.database_items(c.applicable_groups(mods, age)):
+            if path.suffix.lower() != ".xml":
+                continue
+            for tbl in ET.parse(path).getroot():
+                if c.strip_ns(tbl.tag) != "Types":
+                    continue
+                for op in tbl:
+                    if c.strip_ns(op.tag) in ("Row", "InsertOrIgnore", "Replace"):
+                        t = op.get("Type") or (op.findtext("Type") or "").strip()
+                        if t:
+                            inserted[t] = op.get("Kind") or (op.findtext("Kind") or "").strip()
+        out[age] = []
+        for t, kind in sorted(inserted.items()):
+            if t in types[age] or not cls.type_is_content(kind):
+                continue
+            sources = [a for a in AGES if a != age and t in types[a]]
+            if not sources:
+                continue  # deleted in every world: not content of any age
+            src = min(sources, key=lambda a: (abs(AGES.index(a) - AGES.index(age)), AGES.index(a)))
+            if src not in plain:
+                plain[src] = c.simulate(game, src, include_dlc=False)
+            if plain[src].db.execute("SELECT 1 FROM Types WHERE Type = ?", (t,)).fetchone() is None:
+                raise SystemExit(f"rule 2r: {t} ({kind}) is deleted in the {NAME[age]} world, and only a DLC defines it in the "
+                                 f"{NAME[src]} world: its rows need the DLC's gate (review the case)")
+            rows = cascade_rows(plain[src], t)
+            left = {tb: len(r) for tb, r in rows.items() if tb not in cls.CONTENT_TABLES and tb not in RESTORE_EXTRA_TABLES}
+            if left:
+                print(f"rule 2r: {t}: cascade rows left out (not content tables): {left}")
+            rows = {tb: r for tb, r in rows.items() if tb not in left}
+            if not rows.get("Types"):
+                raise SystemExit(f"rule 2r: {t}: no Types row in the {NAME[src]} data (the copy found nothing)")
+            out[age].append((t, kind, src, rows))
+    return out
+
+
+def sql_literal(v) -> str:
+    if v is None:
+        return "NULL"
+    if isinstance(v, (int, float)):
+        return repr(v)
+    return "'" + str(v).replace("'", "''") + "'"
+
+
+def restore_sql(type_: str, rows: dict[str, list[dict]]) -> list[str]:
+    """Rule 2r: INSERT OR IGNORE statements for the rows of one type, parents first (Types, then the item's table)."""
+    order = lambda tb: (0 if tb == "Types" else 1 if tb in ("Units", "Constructibles", "Projects") else 2, tb)
+    out = []
+    for tb in sorted(rows, key=order):
+        for r in rows[tb]:
+            cols = ", ".join(f'"{k}"' for k in r)
+            out.append(f'INSERT OR IGNORE INTO "{tb}" ({cols}) VALUES ({", ".join(sql_literal(v) for v in r.values())});')
+    return out
+
+
+def check_restored_types(sim: c.Simulator, world: str, restored: list[tuple[str, str, str, dict]]) -> list[str]:
+    """Rule 2r's build check: every row that the rule restores is in the built world (a row lost to a conflict or a
+    later delete would leave the unit half defined). Returns the problems."""
+    problems = []
+    for t, _kind, _src, rows in restored:
+        for tb, rs in rows.items():
+            for r in rs:
+                cond = " AND ".join(f'"{k}" IS ?' for k in r)
+                if sim.db.execute(f'SELECT 1 FROM "{tb}" WHERE {cond}', list(r.values())).fetchone() is None:
+                    problems.append(f"{t}: {tb} {r}")
+    return problems
+
+
+def named_absent_types(game: Path, sim: c.Simulator, world: str, sims: dict) -> list[str]:
+    """Build check (with rule 2r): a content type (classification.py) that another world's base data defines, that the
+    built world lacks, and that the built world still names: in any column of its database (an unlock row, a unit's
+    building) or in a GameEffects file that it loads (a modifier argument: the Airfield's grant of the Aerodrome
+    Commander). Such a reference points at nothing: the item cannot be trained or given (player report of 2026-12-18).
+    Returns the problems."""
+    have = {t for (t,) in sim.db.execute("SELECT Type FROM Types")}
+    absent = {}
+    for a in AGES:
+        if a == world:
+            continue
+        for t, kind in sims[a].db.execute("SELECT Type, Kind FROM Types"):
+            if t not in have and cls.type_is_content(kind):
+                absent.setdefault(t, kind)
+    where = defaultdict(set)
+    for (tname,) in sim.db.execute("SELECT name FROM sqlite_master WHERE type='table'"):
+        for r in sim.db.execute(f'SELECT * FROM "{tname}"'):
+            for v in r:
+                if isinstance(v, str):
+                    for part in v.split(","):
+                        if part.strip() in absent:
+                            where[part.strip()].add(tname)
+    mods = c.load_base_modules(game, include_dlc=True) + [c.parse_modinfo(OUT / f"{MOD_ID}.modinfo")]
+    token = re.compile(r"[A-Z][A-Z0-9_]{3,}")
+    for path in c.database_items(c.applicable_groups(mods, world, {f"Game/{CATCHUP_KEY}": "CA_CATCHUP_100"})):
+        if path.suffix.lower() != ".xml":
+            continue
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
+        if "<GameEffects" not in text:
+            continue
+        for t in set(token.findall(text)) & set(absent):
+            where[t].add("GameEffects " + (path.relative_to(OUT).as_posix() if OUT in path.parents else c.rel(path)))
+    return [f"{t} ({absent[t]}): named in {sorted(where[t])[:4]}" for t in sorted(where)]
+
+
 def replace_gaps(sims: dict, civ_content: dict) -> list[tuple[str, str, str, str]]:
     """(unique unit, base unit, trait, age) for each UnitReplaces row that rule 2d turns into a gap: the
     unique unit waits for its age's Breakthrough tech, but the base unit it replaces is in the data of an
@@ -2393,6 +2549,10 @@ RULE_PROOFS = {
           "--disable-rule traitlock (the unit stays locked: CAExpect=blocked passes there); update_090.js (a game saved "
           "with the rules of 0.9.0, Astronomy before the update: trainable after the load; fails on traitlock); "
           "army_transition.js CAFleet=1 in the Antiquity world (ships, level and promotions kept across the transition)",
+    "2r": "modern_commanders.js (in the Exploration and Antiquity worlds a Modern civ with Flight and Mobilization trains "
+          "Squadron and Carrier Commanders, and its Airfield gives an Aerodrome Commander; the Modern world as the "
+          "reference); negative control --disable-rule worlddelete (the types do not exist: CAExpect=blocked passes "
+          "there); the build checks check_restored_types and named_absent_types",
     "3": "GOV-AGE (a government of another age: FAIL)",
     "4": "test setting",
     "5": "meet_distant.js (meeting flag); deep_ocean_turn.js and ocean_damage.js (ocean travel); BUILD and GATE (reports)",
@@ -2465,6 +2625,8 @@ DISABLE_RULES = {"2i": "unique units block their base units again", "6b": "no de
                  "promoretry": "a commander promotion that the game refuses with no reason (before the UI's startup) is lost: its slot is cleared (up to 0.9.0)",
                  "invconvert": "after a civ change the unit inventory restores the first recorded type of a class (up to 0.9.0: a tier-2 Keshig came back as a Heavy Archer)",
                  "traitlock": "units keep the trait lock of an earlier world: no Fleet Commander in the Antiquity world (up to 0.9.0)",
+                 "worlddelete": "types that a world's own data deletes stay deleted: no Squadron, Carrier or Aerodrome Commander "
+                                "in the Antiquity and Exploration worlds (up to 0.10.0)",
                  "meet": "no meeting flag at the Exploration Breakthrough", "civic-gate": "the 0.2.1 civic dead end",
                  "oldres": "kept resources of an earlier age have no effects and the first age's text (up to 0.4.0)",
                  "worldproj": "final projects can be built in every world age (up to 0.4.0)",
@@ -3088,6 +3250,9 @@ def main() -> None:
     trait_locks = world_trait_locks(dlc_sims)
     print("units without the trait lock of an earlier world (rule 2q): " + "; ".join(
         f"{NAME[w]} {[u[5:] for u, _ in v]}" for w, v in trait_locks.items() if v))
+    deleted_types = world_deleted_types(game, dlc_sims)
+    print("types that a world's own data deletes, defined again from another world (rule 2r): " + "; ".join(
+        f"{NAME[w]} {[t for t, *_ in v]}" for w, v in deleted_types.items() if v))
     pol_unlocks = policy_unlocks(dlc_sims)
     abil_defs, abil_sql, abil_skipped = civ_ability_modifiers(game, dlc_sims)
     print(f"civ abilities gated: {len(abil_defs)} modifiers, {len(abil_sql)} trait rows; left out: {abil_skipped}")
@@ -3120,6 +3285,7 @@ def main() -> None:
         b.civ_content = civ_content
         b.replace_gaps = gaps
         b.trait_locks = trait_locks[b.world]
+        b.deleted_types = deleted_types[b.world]
         b.policy_unlocks = pol_unlocks
         b.civ_abilities = (abil_defs, abil_sql)
         b.cross_upgrades = upgrades
@@ -3335,6 +3501,19 @@ def main() -> None:
             print(f"rule 2p check, world {b.w}, negative control (expected): {len(ws_problems)} problems, for example {ws_problems[:3]}")
         elif ws_problems:
             raise SystemExit(f"world {b.w}, rule 2p: effects of a world system that count outside their own world age: {ws_problems}")
+        # Rule 2r's rows are all in the built world, and no reference points at a content type the world lacks. The
+        # negative control (--disable-rule worlddelete) must build: its problems are printed. Not on a control build.
+        if not args.control:
+            off = "worlddelete" in disabled_rules(args)
+            missing_rows = [] if off else check_restored_types(check, b.world, b.deleted_types)
+            if missing_rows:
+                raise SystemExit(f"world {b.w}, rule 2r: restored rows missing in the built world: {missing_rows[:5]}")
+            named = named_absent_types(game, check, b.world, dlc_sims)
+            if named and off:
+                print(f"named-type check, world {b.w}, negative control (expected): {named}")
+            elif named:
+                raise SystemExit(f"world {b.w}: content types that this world lacks but still names (a rule like 2r is "
+                                 f"missing): {named}")
         trees = check.db.execute("SELECT ProgressionTree, COUNT(*) FROM ProgressionTreeNodes WHERE ProgressionTree "
                                  "IN ('TREE_TECHS_AQ','TREE_CIVICS_AQ_MAIN') GROUP BY ProgressionTree").fetchall()
         unclassified = sorted({t for _, t, k, _ in b.log["systems"] if k == "unclassified"})
