@@ -7,7 +7,7 @@ Each section says what a load test showed and what is inferred but not tested.
 
 | Upgrade | What to expect |
 | --- | --- |
-| [From 0.10.0 to the next version](#from-0100-to-the-next-version) | Squadron and Carrier Commanders can be trained at the load. An Airfield built before the update in an earlier world gets no Aerodrome Commander. The Antiquity Syncretism gives no legacy civ in a later world; a legacy civ already taken stays. |
+| [From 0.10.0 to 0.11.0](#from-0100-to-0110) | Squadron and Carrier Commanders can be trained at the load. An Airfield built before the update in an earlier world gets no Aerodrome Commander. The Antiquity Syncretism gives no legacy civ in a later world; a legacy civ already taken stays. |
 | [From 0.9.0 to 0.10.0](#from-090-to-0100) | The Fleet Commander fix applies at the load, also for a civ that already has Astronomy (tested with a save made with the rules of 0.9.0). |
 | [From 0.8.0 to 0.9.0](#from-080-to-090) | The unit inventory starts at the next age end; the DLC copies apply at the load. Five 0.8.0 saves loaded and played 20 turns. |
 | [From 0.7.0 to 0.8.0](#from-070-to-080) | 0.8.0 applies the Distant Lands change when a 0.7.0 save loads. |
@@ -18,9 +18,9 @@ Each section says what a load test showed and what is inferred but not tested.
 | [From 0.3.0 to 0.4.0](#from-030-to-040) | An AI government already chosen under the old rules lasts until the next transition. |
 | [From 0.2.1 to 0.3.0](#from-021-to-030) | Later-age civics open at load. Banked culture can finish one civic per turn for a while. |
 
-## From 0.10.0 to the next version
+## From 0.10.0 to 0.11.0
 
-Not released yet. Rule 2r adds the rows of the Squadron, Carrier and Aerodrome Commanders to the Antiquity and
+Rule 2r adds the rows of the Squadron, Carrier and Aerodrome Commanders to the Antiquity and
 Exploration worlds and removes 2 Civilopedia page excludes there; rule 5j re-targets one unlock row of the Antiquity
 Syncretism and adds one modifier in the Exploration and Modern worlds. No saved id is removed
 (`tools/savecompat.py --old <the published 0.10.0 zip>`, 2026-12-18, on the candidate with both rules: compatible). A
