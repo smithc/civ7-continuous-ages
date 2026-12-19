@@ -28,7 +28,8 @@ update can train both commanders after the load (20261218-191736-w1; the save fr
 The Airfield that it bought before the update stays without an Aerodrome Commander, also after a turn: the Airfield
 grants its commander once, when it is built, and that grant ran when the type did not exist (same run). The autoplay
 runs of 0.9.0 and 0.10.0 show that such an Airfield gets none after the Modern transition either. An Airfield built
-after the update gives its commander.
+after the update gives its commander. The mod does not repair the old Airfields (decided 2026-12-18: a repair at the
+load would need a script that makes a static unit for its building, which is not tested, for a one-time loss).
 
 ## From 0.9.0 to 0.10.0
 
