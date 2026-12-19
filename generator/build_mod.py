@@ -3545,16 +3545,18 @@ def main() -> None:
                     bad.append(node)
             if bad:
                 raise SystemExit(f"world {b.w}, rule 5j: Syncretism nodes that still grant the base modifier, or lack the gated copy: {bad}")
-        # Rule 2r's rows are all in the built world, and no reference points at a content type the world lacks. The
-        # negative control (--disable-rule worlddelete) must build: its problems are printed. Not on a control build.
+        # Rule 2r's rows are all in the built world, and no reference points at a content type the world lacks. A
+        # negative control must build: its problems are printed. worlddelete takes the restored types away, and other
+        # rules can too (dlccopy: the DLC types that AiFavoredItems names; set 20261219-111256, live2). Not on a
+        # control build. A release build (--package) refuses --disable-rule, so it always stops here.
         if not args.control:
             off = "worlddelete" in disabled_rules(args)
             missing_rows = [] if off else check_restored_types(check, b.world, b.deleted_types)
             if missing_rows:
                 raise SystemExit(f"world {b.w}, rule 2r: restored rows missing in the built world: {missing_rows[:5]}")
             named = named_absent_types(game, check, b.world, dlc_sims)
-            if named and off:
-                print(f"named-type check, world {b.w}, negative control (expected): {named}")
+            if named and disabled_rules(args):
+                print(f"named-type check, world {b.w}, negative control {sorted(disabled_rules(args))} (printed): {named}")
             elif named:
                 raise SystemExit(f"world {b.w}: content types that this world lacks but still names (a rule like 2r is "
                                  f"missing): {named}")
