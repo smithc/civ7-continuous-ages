@@ -33,11 +33,12 @@ For what a player sees, read [Mechanics](../mechanics.md).
   aircraft of an Aerodrome Commander and a Carrier Commander back, by class, as it does for an army. A Squadron
   Commander takes aircraft only after its order "establish base", and a world load ends that state. So the script puts
   its aircraft on its plot, and on the local player's first turn the UI gives the game's own orders: the commander sets
-  its base on a free plot next to its old one (the game refuses the old plot, where its aircraft stand), and the
-  aircraft go into it (`SQUADRON` record). This uses the commander's move of that turn. A Squadron Commander with no
-  aircraft must get the order "establish base" again from the player. For an AI player, or when no plot is free, the
-  aircraft stay on the plot; at the end of the turn the game puts them into another commander with room
-  (20261227-125437-w4). Proof: `aircraft_transition.js`.
+  its base on the nearest free plot (the game refuses the old plot, where its aircraft stand), and the aircraft go into it
+  (`SQUADRON` record). A base that did not happen is tried again every 5 seconds of that turn. A Squadron Commander with
+  no aircraft must get the order "establish base" again from the player. An AI player gets no such order, so its aircraft
+  stay on the plot. At the end of the turn the game puts them into another commander with room (20261227-125437-w4), or
+  removes them when none has room (135912-w1; the same for aircraft put in the capital, 140836-w1). Proof:
+  `aircraft_transition.js`.
 - **The game removes packed unique units.** At a civ change the game removes a unique unit of the previous civ that is
   packed in an army, instead of converting it (a Medjay: `army_transition.js`, 20261124-232601-w1; a Mamluk in a whole
   game, 20261107-222452-w2, and a Keshig, 20261110-141728-w6). It also removes the packed unique units of a civ that
@@ -347,7 +348,9 @@ completion, so the next world started 10 points further for each one and gave th
 report of 2026-12-23: a new age started at 17%). The engine skips a node that the new world does not define. So the
 Antiquity and Exploration worlds now have a pair of their own (`NODE_TECH_CA_FUTURE_TECH_<age>`,
 `NODE_CIVIC_CA_FUTURE_CIVIC_<age>`) at the same place in the trees, and no other world defines it. The pair gives the
-attribute point and the victory points of that age's own Future items, and no age progress. The Modern world keeps the
+attribute point and the victory points of that age's own Future items, and no age progress. The Future Civic keeps the
+Modern item's Artifact (`MOD_MO_ARTIFACT`, a run-once grant), as in 0.11.0. The base game's Antiquity and Exploration
+items also give age progress and a boost for the next age; the mod's pair does not. The Modern world keeps the
 Modern pair. Proof: `scenarios/future_replay.js`; for a game updated from 0.11.0, `scenarios/update_0110.js`.
 
 **Effects of a world system count only in their own world age (rule 2p).** The mod puts the content of every age into
@@ -357,8 +360,10 @@ counts them:
 - **Victory points of a tree node.** At each world load the game attaches again the unlock rows of each node's current
   depth, and a victory point grant adds its points again. Up to version 0.8.0 every civ had Literacy's +2 science
   victory points three times by the Modern world, and each mastered Exploration tech twice (the victory point entries
-  of the Modern test saves of 0.3.0 to 0.7.0). Now each of the 15 victory point rows of the trees names a copy that
-  needs the world age of the node's own age (the base game guards its persistent wonder grants the same way). A node
+  of the Modern test saves of 0.3.0 to 0.7.0). Now each victory point row of the trees names a copy that
+  needs the world age of the node's own age (15 rows in the Modern world; 13 in the Antiquity and Exploration worlds,
+  where the two Future items of rule 2s give that world's points at once). The base game guards its persistent wonder
+  grants the same way. A node
   done in its own world gives its points once; a node done in an earlier world gives them at the load of its own world;
   a node done in a later world gives none, as in the base game, where the tree is gone by then.
 - **Treasure fleets.** The effects that make treasure fleets (automatic treasure fleets of the Inca, Songhai and Havana

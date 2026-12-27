@@ -15,10 +15,18 @@
 // Squadron Commander gets its aircraft on slot 0's first turn, on a plot next to its old one (caSquadronRebase).
 // Negative control: --disable-rule aircraft with CAExpect=capital (the 0.11.0 behavior: every aircraft on the capital's
 // plot, the commanders empty); without CAExpect phase 2 fails there.
+// CASquadron: the Aerodrome Commander is full and there is no Carrier Commander, so no other commander has room for the
+// squadron's two aircraft. Slot 0 ends three turns after the load.
+// CASquadron=1 with the build --disable-rule squadronbase: what an AI has (no order from the UI). Known limit: the two are
+// on the commander's plot, and the game removes them at the end of the turn (20261227-135912-w1; the same in the capital,
+// 140836-w1); the full commander keeps its four.
+// CASquadron=2 with --disable-rule squadronplot: the plots next to the commander count as not free. It sets its base farther
+// away, takes its two aircraft, and none is lost.
 const me = GameContext.localPlayerID;
 const P = Players.get(me);
 const param = (k) => { try { return Automation.getParameter("CurrentTest", k) ?? null; } catch (e) { return null; } };
 const stack = Number(param("CAStack") ?? 0) === 1;
+const alone = Number(param("CASquadron") ?? 0);
 const checks = [];
 const expect = (name, ok, detail = {}) => { checks.push({ name, ok: !!ok, detail }); caLive.log({ scenario: "aircraft_transition", phase: 1, name, ok: !!ok, detail }); };
 const settle = (ms = 2000) => new Promise((r) => setTimeout(r, ms));
@@ -54,7 +62,7 @@ for (let r = 1; r < 10 && !sea; r++) for (const i of GameplayMap.getPlotIndicesI
   const p = GameplayMap.getLocationFromIndex(i);
   if (GameplayMap.getTerrainType(p.x, p.y) === COAST && !(MapUnits.getUnits(p.x, p.y)?.length)) { sea = p; break; }
 }
-const ca = sea ? await caLive.createUnitAndWait("UNIT_CARRIER_COMMANDER", sea.x, sea.y) : null;
+const ca = sea && !alone ? await caLive.createUnitAndWait("UNIT_CARRIER_COMMANDER", sea.x, sea.y) : null;
 const sq = ae ? await caLive.createUnitAndWait("UNIT_SQUADRON_COMMANDER", ae.location.x, ae.location.y) : null;
 const tanks = [];
 for (const p of ae ? [home, home, ae.location, ae.location, ae.location] : []) { const u = await caLive.createUnitAndWait("UNIT_TANK", p.x, p.y); tanks.push(u ? `${u.location.x},${u.location.y}` : null); }
@@ -67,9 +75,10 @@ if (sq && !stack) {
   await caLive.waitFor(() => to && Units.get(sq.id)?.location.x === to.x && Units.get(sq.id)?.location.y === to.y, 10000);
 }
 const at = (u) => { const v = u ? Units.get(u.id) : null; return v ? { x: v.location.x, y: v.location.y } : null; };
-expect("setup: an Aerodrome, a Squadron and a Carrier Commander, none on the capital's plot", [ae, sq, ca].every((u) => at(u) && !(at(u).x === home.x && at(u).y === home.y))
+const cmds = alone ? [ae, sq] : [ae, sq, ca];
+expect(`setup: ${alone ? "an Aerodrome and a Squadron Commander" : "an Aerodrome, a Squadron and a Carrier Commander"}, none on the capital's plot`, cmds.every((u) => at(u) && !(at(u).x === home.x && at(u).y === home.y))
   && (at(sq).x === at(ae).x && at(sq).y === at(ae).y) === stack, { aerodrome: at(ae), squadron: at(sq), carrier: at(ca), capital: home, stack });
-if (!ae || !sq || !ca) return { ok: false, error: "a commander is missing", checks };
+if (!cmds.every(Boolean)) return { ok: false, error: "a commander is missing", checks };
 // Aircraft: made on the commander's plot, then the game's own rebase operation puts them into it.
 const load = async (c, type) => {
   const p = at(c), n = mine().filter((u) => isAir(u) && u.location.x < 0).length;
@@ -78,14 +87,14 @@ const load = async (c, type) => {
   if (u && Game.UnitOperations.canStart(u.id, "UNITOPERATION_REBASE", args, false)?.Success) Game.UnitOperations.sendRequest(u.id, "UNITOPERATION_REBASE", args);
   return caLive.waitFor(() => mine().filter((v) => isAir(v) && v.location.x < 0).length > n, 8000);
 };
-const PLAN = [[ae, stack ? ["UNIT_BIPLANE", "UNIT_BIPLANE", "UNIT_BOMBER", "UNIT_BOMBER"] : ["UNIT_BIPLANE", "UNIT_BOMBER"]], [sq, stack ? [] : ["UNIT_BOMBER", "UNIT_TRENCH_FIGHTER"]],
-  [ca, ["UNIT_BIPLANE", "UNIT_TRENCH_FIGHTER"]]];
+const PLAN = [[ae, stack || alone ? ["UNIT_BIPLANE", "UNIT_BIPLANE", "UNIT_BOMBER", "UNIT_BOMBER"] : ["UNIT_BIPLANE", "UNIT_BOMBER"]], [sq, stack ? [] : ["UNIT_BOMBER", "UNIT_TRENCH_FIGHTER"]],
+  ...(alone ? [] : [[ca, ["UNIT_BIPLANE", "UNIT_TRENCH_FIGHTER"]]])];
 for (const [c, types] of PLAN) for (const t of types) await load(c, t);
 const asPlanned = () => PLAN.every(([c, types]) => JSON.stringify(held(Units.get(c.id))) === JSON.stringify(types));
 expect("setup: each commander holds the aircraft of the plan", asPlanned(), { held: PLAN.map(([c]) => [typeOf(c), held(Units.get(c.id))]) });
 const total = PLAN.reduce((n, [, types]) => n + types.length, 0);
 // The state per plot: the commanders there and the aircraft types they hold together.
-const plots = () => { const out = {}; for (const u of [ae, sq, ca].map((c) => Units.get(c.id)).filter(Boolean)) {
+const plots = () => { const out = {}; for (const u of cmds.map((c) => Units.get(c.id)).filter(Boolean)) {
   const k = `${u.location.x},${u.location.y}`; (out[k] ??= { commanders: [], air: [] }).commanders.push(typeOf(u)); out[k].air = [...out[k].air, ...held(u)].sort(); out[k].commanders.sort(); } return out; };
 const airList = () => mine().filter(isAir).map((u) => `${typeOf(u).slice(5)}@${u.location.x},${u.location.y}/a${u.armyId?.id}`);
 expect(`setup: the commanders hold all ${total} aircraft`, Object.values(plots()).reduce((n, p) => n + p.air.length, 0) === total && mine().filter(isAir).length === total,
@@ -95,7 +104,7 @@ const left = () => m.getMaxAgeProgressionPoints() - m.getCurrentAgeProgressionPo
 for (let i = 0; i < 60 && left() > 0; i++) { try { await caLive.endTurn(60000); } catch (e) { /* the request is sent again */ } }
 const noUnits = await caLive.trainNoUnits();
 expect("setup: slot 0's settlements train no unit before the age end", Array.isArray(noUnits.left) && noUnits.left.length === 0, noUnits);
-const before = { world, capital: home, plots: plots(), aircraft: mine().filter(isAir).map(typeOf).sort(), stack, capitalWanted: `${param("CAExpect") ?? ""}` === "capital" };
+const before = { world, capital: home, plots: plots(), aircraft: mine().filter(isAir).map(typeOf).sort(), stack, alone, capitalWanted:`${param("CAExpect") ?? ""}` === "capital" };
 expect("the age is at its end, and each commander still holds its aircraft", left() <= 0 && before.aircraft.length === total && asPlanned()
   && Object.values(before.plots).reduce((n, p) => n + p.air.length, 0) === total, { turn: Game.turn, left: left(), before });
 setInterval(() => { if (Players.get(me)?.isTurnActive) GameContext.sendTurnComplete(); }, 3000);  // ends with the page
@@ -113,7 +122,7 @@ const typeOf = (u) => GameInfo.Units.lookup(u?.type)?.UnitType ?? null;
 const mine = () => Players.get(me).Units.getUnitIds().map((id) => Units.get(id)).filter(Boolean);
 const planes = () => mine().filter((u) => !u.isCommanderUnit && GameInfo.Units.lookup(u.type)?.Domain === "DOMAIN_AIR");
 // The Squadron Commander's aircraft go in on slot 0's first turn: up to 30 s. The control waits 15 s, so that it would see it too.
-await caLive.waitFor(() => planes().length > 0 && planes().every((u) => u.location.x < 0), prev.capitalWanted ? 15000 : 30000);
+await caLive.waitFor(() => planes().length > 0 && planes().every((u) => u.location.x < 0), prev.capitalWanted || prev.alone ? 15000 : 30000);
 const units = mine(), air = planes();
 // A civ change can replace a type by the new civ's own (Biplane -> Zero for Meiji).
 const civ = GameInfo.Civilizations.lookup(Players.get(me).civilizationType)?.CivilizationType;
@@ -129,6 +138,23 @@ for (const c of units.filter((u) => COMMANDERS.includes(typeOf(u)))) {
   now[k].air = [...now[k].air, ...air.filter((u) => u.armyId?.id === c.armyId?.id).map(typeOf)].sort();
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+if (prev.alone) {
+  const [k, p] = Object.entries(prev.plots ?? {}).find(([, q]) => same(q.commanders, ["UNIT_SQUADRON_COMMANDER"])) ?? [];
+  const q = Object.entries(now).find(([, v]) => same(v.commanders, ["UNIT_SQUADRON_COMMANDER"])) ?? [];
+  const [x, y] = (k ?? "-1,-1").split(",").map(Number);
+  const dist = q[0] ? GameplayMap.getPlotDistance(...q[0].split(",").map(Number), x, y) : -1;
+  if (prev.alone === 1) expect("control: with no order the Squadron Commander is empty on its plot, with its aircraft", !!p && dist === 0 && q[1].air.length === 0
+    && same(air.filter((u) => `${u.location.x},${u.location.y}` === k).map(typeOf).sort(), wanted(p.air)), { plot: k, now, aircraft: air.map(show) });
+  else expect("test: the Squadron Commander has its base 2 or more plots away and holds its two aircraft", !!p && dist >= 2 && same(q[1].air, wanted(p.air)), { was: k, dist, now });
+  const full = Object.values(now).find((q) => same(q.commanders, ["UNIT_AERODROME_COMMANDER"]));
+  expect("control: the Aerodrome Commander is full (4 aircraft)", full?.air.length === 4, { full });
+  const turns = [];
+  for (let i = 0; i < 3; i++) { await caLive.endTurn(60000); turns.push({ turn: Game.turn, aircraft: planes().map(show) }); }
+  if (prev.alone === 1) expect("known limit: the game removed the two aircraft outside a commander; the full commander kept its four", planes().length === 4
+    && same(planes().map(typeOf).sort(), full?.air), { full, turns });
+  else expect("test: after three turns slot 0 still has every aircraft", same(planes().map(typeOf).sort(), wanted(prev.aircraft)), { civ, want: wanted(prev.aircraft), turns });
+  return { ok: checks.every((c) => c.ok), failed: checks.filter((c) => !c.ok), checks, turns };
+}
 for (const [was, p] of Object.entries(prev.plots ?? {})) {
   // A Squadron Commander with aircraft sets a new base next to its old plot; every other commander stays.
   const [x, y] = was.split(",").map(Number);

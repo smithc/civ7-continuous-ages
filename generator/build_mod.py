@@ -41,7 +41,7 @@ import classification as cls
 from build_test1 import transition_script, write_xml, EXCLUDE_PATTERNS, TEXT_EXCLUDE
 
 MOD_ID = "continuous-ages"
-MOD_VERSION = "0.11.0"  # the release version (docs/releasing.md); the zip name and build-info.json use it
+MOD_VERSION = "0.12.0"  # the release version (docs/releasing.md); the zip name and build-info.json use it
 OLD_MOD_IDS = ["continuous-ages-test1"]
 MOD_NAME = "Continuous Ages"
 # Plain text in the modinfo, not text keys: the Steam Workshop uploader shows the modinfo's Name and
@@ -1507,6 +1507,10 @@ def text_xml() -> str:
              ("LOC_CA_CATCHUP_50_DESCRIPTION", "These nodes cost two thirds (about a third fewer turns)."),
              ("LOC_CA_CATCHUP_100_NAME", "+100%"),
              ("LOC_CA_CATCHUP_100_DESCRIPTION", "These nodes cost half (half the turns).")]
+    # Rule 2s: the Civilopedia finds a page's history by the node's name. The own Future nodes show the Modern nodes' text.
+    rows += [(f"LOC_PEDIA_PAGE_NODE_{s}_CA_FUTURE_{s}_{NAME[age].upper()}_CHAPTER_HISTORY_PARA_1",
+              f"{{LOC_PEDIA_PAGE_{modern}_CHAPTER_HISTORY_PARA_1}}")
+             for age in AGES[:-1] for s, modern in (("TECH", "NODE_TECH_MO_FUTURE_TECH"), ("CIVIC", "NODE_CIVIC_MO_MAIN_FUTURE_CIVIC"))]
     body = "\n".join(f'\t\t<Row Tag="{t}">\n\t\t\t<Text>{v}</Text>\n\t\t</Row>' for t, v in rows)
     return f'<?xml version="1.0" encoding="utf-8"?>\n<Database>\n\t<EnglishText>\n{body}\n\t</EnglishText>\n</Database>\n'
 
@@ -2684,7 +2688,8 @@ RULE_PROOFS = {
           "for each completion, again at the load)",
     "2t": "aircraft_transition.js (the aircraft of an Aerodrome and a Carrier Commander are in them after the load, those of a "
           "Squadron Commander on the first turn, one plot away; CAStack=1: an empty Squadron Commander on the plot of a full "
-          "Aerodrome Commander); negative control --disable-rule aircraft (all in the capital)",
+          "Aerodrome Commander; CASquadron=2: no free plot next to the Squadron Commander; CASquadron=1: the known limit of "
+          "an AI civ); negative control --disable-rule aircraft (all in the capital)",
     "3": "GOV-AGE (a government of another age: FAIL)",
     "4": "test setting",
     "5": "meet_distant.js (meeting flag); deep_ocean_turn.js and ocean_damage.js (ocean travel); BUILD and GATE (reports)",
@@ -2775,6 +2780,10 @@ DISABLE_RULES = {"2i": "unique units block their base units again", "6b": "no de
                  "dlccopy": "DLC content of the other ages is not copied into a world: a DLC civ's earlier units, trees and "
                             "wonders are missing in the later worlds, its later content in the earlier ones (up to 0.8.0)",
                  "aircraft": "aircraft leave their commanders at a world transition and come back in the capital (up to 0.11.0)",
+                 "squadronbase": "a human's Squadron Commander gets no order to base again on the first turn of a world: its "
+                                 "aircraft stay on its plot, as an AI's do",
+                 "squadronplot": "the plots next to a human's Squadron Commander count as not free for its base on the first "
+                                 "turn of a world: it must use one farther away",
                  "futurenode": "the Modern Future Tech and Future Civic are in every world: each completion counts again at the next "
                                "world load (+10 age progress for a human, the attribute point) and moves an earlier world's age (up to 0.11.0)",
                  "worldsys": "effects of a world system count in every world age: the victory points of a tree node are given "
@@ -3523,6 +3532,16 @@ def main() -> None:
         if text.count(marker) != 1:
             raise SystemExit("--disable-rule promoretry: the switch g_caCmdPromoRetry is not in ui/ca-civ-age.js once")
         ui_js.write_text(text.replace(marker, "var g_caCmdPromoRetry = false; // CA_CMD_PROMO_RETRY"), encoding="utf-8")
+    for rule, value in (("squadronbase", "false"), ("squadronplot", '"far"')):
+        if rule not in disabled_rules(args):
+            continue
+        # Test builds: a human's Squadron Commander as an AI's (no order), or as one with no free plot next to it.
+        ui_js = OUT / "ui" / "ca-civ-age.js"
+        marker = "var g_caSquadronRebase = true; // CA_SQUADRON_REBASE"
+        text = ui_js.read_text(encoding="utf-8")
+        if text.count(marker) != 1:
+            raise SystemExit(f"--disable-rule {rule}: the switch g_caSquadronRebase is not in ui/ca-civ-age.js once")
+        ui_js.write_text(text.replace(marker, f"var g_caSquadronRebase = {value}; // CA_SQUADRON_REBASE"), encoding="utf-8")
     if not args.checks:
         # The scenarios' test hooks (CA_TEST_HOOK_BEGIN ... END in ui/ca-civ-age.js) are not in the player's build.
         ui_js = OUT / "ui" / "ca-civ-age.js"

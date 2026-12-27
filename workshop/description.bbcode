@@ -40,12 +40,13 @@ Only a civ that still needs those techs and civics gains from it, so it helps ci
 [*][b]AI civ selection at age transition:[/b] Mirroring (default), or Current Civilization Persistence.
 [/list]
 
-[h2]New in 0.11.0[/h2]
+[h2]New in 0.12.0[/h2]
 [list]
-[*][b]Fixed:[/b] a civilization in the Modern age can train Squadron Commanders (after Flight) and Carrier Commanders (after Mobilization), and its Airfield gives an Aerodrome Commander, while the world is still in the Antiquity or Exploration age. Up to 0.10.0 the game's data of those ages removed the three units. Their Civilopedia pages show there too.
-[*]Games saved with 0.10.0: the fix applies when the game loads. An Airfield built before the update gets no Aerodrome Commander.
-[*][b]Fixed:[/b] a civilization no longer gets a second legacy civilization from the Antiquity Syncretism civic in a later age. Up to 0.10.0 it could, and then build that civilization's unique buildings before its Breakthrough. In later ages that civic now gives nothing.
-[*]Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.10.0).
+[*][b]Fixed:[/b] a new age starts at its normal progress when you completed Future Tech or Future Civic in an earlier age. Up to 0.11.0 the game counted each completion again at the age transition, so the new age could start at 17%.
+[*][b]Changed:[/b] Future Tech and Future Civic now belong to the current world age. In the Antiquity and Exploration ages each completion gives one attribute point and that age's own victory points at once, and no age progress. In the Modern age they work as in the base game. They are still at the end of the Modern part of the trees.
+[*][b]Fixed:[/b] aircraft stay with their Aerodrome Commander or Carrier Commander at an age transition. Up to 0.11.0 they went to the capital. A Squadron Commander moves to the nearest free tile on your first turn and takes its aircraft back: wait some seconds before you end that turn.
+[*]Games saved with 0.11.0: both fixes apply from the next age transition. The victory points of Future items that you completed in an earlier age before the update are not given in the Modern age. Nothing that you already have is removed.
+[*]Built and tested for Civilization VII 1.5.1.41 (the same game version as 0.11.0).
 [/list]
 
 [h2]Status[/h2]
@@ -53,7 +54,7 @@ Playable, in testing. Full AI games play through all three ages at all four game
 
 [h2]Compatibility[/h2]
 [list]
-[*]Version 0.11.0, built for Civilization VII 1.5.1.41, with the base game and DLC civilizations.
+[*]Version 0.12.0, built for Civilization VII 1.5.1.41, with the base game and DLC civilizations.
 [*][b]Affects saved games:[/b] enable it before you start a new game. You can update the mod during a game from version 0.2.1.
 [*]Replaces the game's age transition script. Other mods that change that script will conflict.
 [*]Single player. Multiplayer is not tested; there the units are not recorded at the age end, so some units that the game removes do not come back.

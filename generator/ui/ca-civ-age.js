@@ -326,12 +326,15 @@ globalThis.caCommanderPromotionsApply = caCommanderPromotionsApply;
 
 // Rule 2t for the Squadron Commander: it takes aircraft only after its order "establish base", and a world load ends that
 // state. The transition script leaves its aircraft on its plot. On the local player's first turn, the commander gets the
-// game's own order to establish its base on a free plot next to it (the game refuses the commander's own plot and one with
-// units), in the player's territory if possible, and then each aircraft the order to rebase into it. Not in a city center
-// (aircraft can be based there). Not before the game UI's startup (as the promotions above).
+// game's own order to establish its base on the nearest free plot (the game refuses the commander's own plot and one with
+// units), in the player's territory if possible, and then each aircraft the order to rebase into it. Not before the game
+// UI's startup (as the promotions above). A base that did not happen (a screen of the new age can be open) is tried again
+// every 5 s of the first turn: at the end of the turn the game moves aircraft on a plot into another commander, or removes
+// them when none has room (20261227-135912-w1).
 let caSquadronBusy = false;
-async function caSquadronRebase(source, tries = 0) {
-  if (caSquadronBusy || Game.turn !== 1) return;
+var g_caSquadronRebase = true; // CA_SQUADRON_REBASE
+async function caSquadronRebase(source, tries = 0, attempt = 1) {
+  if (!g_caSquadronRebase || caSquadronBusy || Game.turn !== 1) return;
   if (InterfaceMode.getCurrent() === "INTERFACEMODE_UNSET") {
     if (tries < 120) setTimeout(() => caSquadronRebase(source, tries + 1), 1000);
     return;
@@ -341,19 +344,18 @@ async function caSquadronRebase(source, tries = 0) {
     const me = GameContext.localPlayerID;
     const units = () => (Players.get(me)?.Units?.getUnitIds() ?? []).map((id) => Units.get(id)).filter(Boolean);
     const isAir = (u) => GameInfo.Units.lookup(u.type)?.Domain === "DOMAIN_AIR";
-    const cities = (Players.get(me)?.Cities?.getCityIds() ?? []).map((id) => Cities.get(id)?.location).filter(Boolean);
-    const loose = () => units().filter((u) => !u.isCommanderUnit && isAir(u) && u.location.x >= 0
-      && !cities.some((c) => c.x === u.location.x && c.y === u.location.y));
+    const looseAt = (p) => units().filter((u) => !u.isCommanderUnit && isAir(u) && u.location.x === p.x && u.location.y === p.y);
     const until = async (test) => { for (let i = 0; i < 25 && !test(); i++) await new Promise((r) => setTimeout(r, 200)); return test(); };
-    const rec = { source, id: me, tries, bases: [], moved: [], refused: [] };
+    const rec = { source, id: me, tries, attempt, bases: [], moved: [], refused: [] };
     for (const cmd of units().filter((u) => u.isSquadronCommander && isAir(u))) {
       const from = { x: cmd.location.x, y: cmd.location.y };
-      const planes = loose().filter((u) => u.location.x === from.x && u.location.y === from.y);
+      const planes = looseAt(from);
       if (!planes.length) continue;
       const base = Game.UnitOperations.canStart(cmd.id, "UNITOPERATION_ESTABLISH_BASE", {}, false);
-      const free = (base?.Plots ?? []).map((i) => GameplayMap.getLocationFromIndex(i))
-        .filter((p) => GameplayMap.getPlotDistance(p.x, p.y, from.x, from.y) === 1 && !(MapUnits.getUnits(p.x, p.y)?.length));
-      const plot = free.find((p) => GameplayMap.getOwner(p.x, p.y) === me) ?? free[0];
+      const nearest = g_caSquadronRebase === "far" ? 2 : 1;
+      const rank = (p) => GameplayMap.getPlotDistance(p.x, p.y, from.x, from.y) + (GameplayMap.getOwner(p.x, p.y) === me ? 0 : 0.5);
+      const plot = (base?.Plots ?? []).map((i) => GameplayMap.getLocationFromIndex(i))
+        .filter((p) => rank(p) >= nearest && !(MapUnits.getUnits(p.x, p.y)?.length)).sort((a, b) => rank(a) - rank(b))[0];
       const to = plot ? { X: plot.x, Y: plot.y } : null;
       if (to) Game.UnitOperations.sendRequest(cmd.id, "UNITOPERATION_ESTABLISH_BASE", to);
       const there = to && await until(() => { const c = Units.get(cmd.id); return c?.location.x === to.X && c?.location.y === to.Y; });
@@ -370,7 +372,9 @@ async function caSquadronRebase(source, tries = 0) {
         else rec.refused.push({ type, can: !!can?.Success, why: (can?.FailureReasons ?? []).slice(0, 2) });
       }
     }
-    if (rec.bases.length) console.warn(`[CA-CHECK][SQUADRON] ${JSON.stringify(rec)}`);
+    const again = rec.bases.some((b) => !b.ok && looseAt(b.from).length > 0);
+    if (rec.bases.length && (attempt === 1 || !again)) console.warn(`[CA-CHECK][SQUADRON] ${JSON.stringify(rec)}`);
+    if (again) setTimeout(() => caSquadronRebase("again", 0, attempt + 1), 5000);
   } catch (e) {
     console.warn(`[CA-CHECK][ERROR] squadron rebase: ${e}`);
   } finally {

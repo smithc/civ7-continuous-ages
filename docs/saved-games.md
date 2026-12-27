@@ -7,7 +7,7 @@ Each section says what a load test showed and what is inferred but not tested.
 
 | Upgrade | What to expect |
 | --- | --- |
-| [From 0.11.0 to the next version](#from-0110-to-the-next-version) | The next world age starts at its normal progress, also when you completed Future Tech or Future Civic before the update. Aircraft stay with their commander from the next transition. |
+| [From 0.11.0 to 0.12.0](#from-0110-to-0120) | The next world age starts at its normal progress, also when you completed Future Tech or Future Civic before the update. Aircraft stay with their commander from the next transition. |
 | [From 0.10.0 to 0.11.0](#from-0100-to-0110) | Squadron and Carrier Commanders can be trained at the load. An Airfield built before the update in an earlier world gets no Aerodrome Commander. The Antiquity Syncretism gives no legacy civ in a later world; a legacy civ already taken stays. |
 | [From 0.9.0 to 0.10.0](#from-090-to-0100) | The Fleet Commander fix applies at the load, also for a civ that already has Astronomy (tested with a save made with the rules of 0.9.0). |
 | [From 0.8.0 to 0.9.0](#from-080-to-090) | The unit inventory starts at the next age end; the DLC copies apply at the load. Five 0.8.0 saves loaded and played 20 turns. |
@@ -19,7 +19,7 @@ Each section says what a load test showed and what is inferred but not tested.
 | [From 0.3.0 to 0.4.0](#from-030-to-040) | An AI government already chosen under the old rules lasts until the next transition. |
 | [From 0.2.1 to 0.3.0](#from-021-to-030) | Later-age civics open at load. Banked culture can finish one civic per turn for a while. |
 
-## From 0.11.0 to the next version
+## From 0.11.0 to 0.12.0
 
 Rule 2s gives the Antiquity and Exploration worlds their own Future Tech and Future Civic, and rule 2t adds the aircraft
 classes to the transition tables. Both apply when the save loads. No saved id is removed (`tools/savecompat.py --old <the
@@ -28,10 +28,10 @@ published 0.11.0 zip>`, 2026-12-27: compatible).
 - **Future Tech and Future Civic.** In an Antiquity or Exploration world, the count of earlier completions starts again
   at 0, and research in progress on the old items is not kept as progress on the new ones (inferred). The next world age
   starts at its normal progress, also when an item was completed before the update: `update_0110.js` loads saves made with
-  the rules of 0.11.0 in both worlds (20261227-132842-w2, 133412-w2). What 0.11.0 already added to the current age stays. The victory
-  points that 0.11.0 held back for the Modern world are not given for those earlier completions.
-- **Aircraft.** They stay with their commander from the next transition. Aircraft that an earlier transition put in the
-  capital stay there until you move them.
+  the rules of 0.11.0 in both worlds (20261227-145739-w2, 150436-w3). What 0.11.0 already added to the current age
+  stays. The victory points that 0.11.0 held back for the Modern world are not given for those earlier completions.
+- **Aircraft.** They stay with their commander from the next transition. The update does not change aircraft that an
+  earlier transition took out of their commander.
 
 ## From 0.10.0 to 0.11.0
 

@@ -974,10 +974,14 @@ def reload_slots(transitions: list, res_batches: list, n_batches: int) -> tuple[
 def army_report(armies: list) -> tuple[list[str], bool]:
     """Units packed in commanders through each world transition (a player report of 2026-11-13). The ARMIES records of
     the transition script: 'before' the unit step, the shadows of packed units on each commander's plot (armyShadows);
-    'after' it, each commander's army count. A commander on a plot with N such shadows must hold N units after the step
-    (else ARMY FAIL), and a player with packed shadows needs an 'after' record (else ARMY FAIL). A plot with shadows and
-    no commander is listed (information). The classes of the shadows and the unit types in the army after the step are
-    listed for a reader to compare (information: a unique unit's shadow can carry another class)."""
+    'after' it, each commander's army count. The commanders on a plot with N such shadows must together hold N units
+    after the step (else ARMY FAIL), and a player with packed shadows needs an 'after' record (else ARMY FAIL). A plot
+    with shadows and no commander is listed (information). The classes of the shadows and the unit types in the army after
+    the step are listed for a reader to compare (information: a unique unit's shadow can carry another class).
+    Two cases are not a failure. A Squadron Commander's aircraft stay on its plot at the unit step (rule 2t): a human's go
+    in on the first turn (the SQUADRON record), an AI's stay outside (docs/known-limits.md). U-RECON-ARMY: Maya's packed Jaguar Slayers become
+    Scouts when the civ changes; a Scout is a civilian unit, and the game packs one of them into the army and refuses the
+    others, which stay on the map."""
     lines = ["## Armies at world transitions (ARMIES)", ""]
     if not armies:
         return lines + ["- no ARMIES records (no commander at a transition, or a build before 2026-11-24)", ""], False
@@ -997,21 +1001,58 @@ def army_report(armies: list) -> tuple[list[str], bool]:
         for plot, n in shadows.items():
             total += n
             # The 'after' record lists every commander on a plot that had packed shadows (builds from 2026-11-24 on).
-            cmd = next((c for c in (after or {}).get("commanders", []) if c.get("at") == plot), None)
-            if cmd is None:
+            cmds = [c for c in (after or {}).get("commanders", []) if c.get("at") == plot]
+            if not cmds:
                 rows.append(f"| {age} | {pid} | {plot} | {n} {tags.get(plot, '')} | no commander on the plot (information) |")
                 continue
-            got = cmd.get("count") or 0
+            got = sum(c.get("count") or 0 for c in cmds)
             kept += min(got, n)
-            ok = got >= n
-            failed |= not ok
-            rows.append(f"| {age} | {pid} | {plot} ({cmd.get('type')}) | {n} {tags.get(plot, '')} | {got} "
-                        f"{','.join(cmd.get('packed') or [])}{'' if ok else ' ARMY FAIL'} |")
+            packed = [t for c in cmds for t in c.get("packed") or []]
+            classes = (tags.get(plot) or "").split(",")
+            air = sum(1 for t in classes if t in ("FIGHTER", "GROUND_ATTACKER", "BOMBER"))
+            note = ""
+            if got < n:
+                if n - got <= air and any(c.get("type") == "SQUADRON_COMMANDER" for c in cmds):
+                    note = f" ({n - got} aircraft on the plot of a Squadron Commander: they go in later, rule 2t; information)"
+                elif "SCOUT" in packed and n - got <= classes.count("RECON") - 1:
+                    note = f" KNOWN LIMIT (U-RECON-ARMY): {n - got} more recon unit(s) stay outside the army"
+                else:
+                    note = " ARMY FAIL"
+                    failed = True
+            rows.append(f"| {age} | {pid} | {plot} ({'+'.join(c.get('type') or '?' for c in cmds)}) | {n} {tags.get(plot, '')} | {got} "
+                        f"{','.join(packed)}{note} |")
     lines += [f"- packed units at the transitions: {total}; back in their army after the unit step: {kept}", ""]
     if rows:
         lines += ["| New world | Player | Commander's plot | Packed (shadows, classes) | In the army after (count, types) |",
                   "| --- | --- | --- | --- | --- |"] + rows + [""]
     return lines, failed
+
+
+def future_report(path: Path) -> tuple[list[str], bool]:
+    """Rule 2s: the attribute points of the Future items (Balance_Identity.csv, every player, also AIs). The log starts
+    again at turn 1 in each new world. A point of a Future item on turn 1 of a world after the first is a completion of
+    an earlier world that the engine gave again (FUTURE FAIL): nobody completes the item on the first turn of a world."""
+    lines = ["## Future Tech and Future Civic across world transitions (Balance_Identity.csv)", ""]
+    if not path.exists():
+        return lines + ["- no Balance_Identity.csv", ""], False
+    world, last, per_world, again = 0, 0, [0], []
+    for row in csv.reader(path.open(encoding="utf-8", errors="replace")):
+        if len(row) < 5 or not row[0].strip().isdigit():
+            continue
+        turn = int(row[0])
+        if turn < last:
+            world += 1
+            per_world.append(0)
+        last = turn
+        if "_FUTURE_TECH_" in row[3] or "_FUTURE_CIVIC_" in row[3]:
+            if world > 0 and turn <= 1:
+                again.append(f"- FUTURE FAIL: world {world + 1} of the run, turn {turn}, player {row[1].strip()}: "
+                             f"{row[3].strip()} given again")
+            else:
+                per_world[world] += 1
+    lines += [f"- attribute points from Future items in each world of the run: {', '.join(map(str, per_world))}; "
+              f"given again at a world load: {len(again)}"] + again + [""]
+    return lines, bool(again)
 
 
 def minor_players_report(minors: list, reload_minors: list) -> list[str]:
@@ -2306,7 +2347,7 @@ def analyze(start: datetime, autoplay_out: str, workdir: Path, expect_transition
     # Gates never stuck (CIVICGATE, TECHGATE), Catch-up Research speeds (CATCHUP), the civ age banner (UI lines).
     for part, part_failed in (gate_report("CIVICGATE", records("CIVICGATE")), gate_report("TECHGATE", records("TECHGATE")),
                               catchup_report(records("CATCHUP"), records("BANK")), banner_report(checks),
-                              army_report(records("ARMIES"))):
+                              army_report(records("ARMIES")), future_report(LOGS / "Balance_Identity.csv")):
         lines += part
         failed |= part_failed
     # Production log: Exploration items that the AI produced

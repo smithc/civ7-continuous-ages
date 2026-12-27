@@ -1,8 +1,8 @@
 // Makes the save CA_UPD0110_AQ for update_0110.js (its entry in scenarios.json comes just before update_0110.js; a build
 // with the rules of 0.11.0 for Future nodes and aircraft: build_mod.py --install --checks --disable-rule futurenode
-// --disable-rule aircraft --age-points 40 --fast-test 0.001; suite ContinuousAgesLive.json --set Player0Civ=CIVILIZATION_TONGA).
-// Slot 0 (Tonga) in the Antiquity world: the Modern Future Tech is completed once and researched again (in progress, at
-// its full cost), the Modern Future Civic is the active civic, and an Aerodrome Commander holds two aircraft.
+// --disable-rule aircraft --age-points 60 --fast-test 0.001; suite ContinuousAgesLive.json --set Player0Civ=CIVILIZATION_TONGA).
+// Slot 0 (Tonga) in the Antiquity world: the Modern Future Tech and the Modern Future Civic are completed once each, both
+// are chosen again (in progress), and an Aerodrome Commander holds two aircraft.
 // With StartAge=AGE_EXPLORATION the same steps make the save CA_UPD0110_EX.
 const me = GameContext.localPlayerID;
 const P = Players.get(me);
@@ -55,17 +55,24 @@ for (const t of ae ? ["UNIT_BIPLANE", "UNIT_BOMBER"] : []) {
   await caLive.waitFor(() => inArmy() > n, 8000);
 }
 expect("setup: an Aerodrome Commander holds two aircraft", inArmy() === 2, { at: ae?.location ?? null, inArmy: inArmy() });
-const first = research(TECH, PlayerOperationTypes.SET_TECH_TREE_NODE);
-await settle();
-for (let i = 0; i < 6 && count(TECH) < 1; i++) await caLive.endTurn();
+// One completion of each: given again they would be 20 age progress and 2 attribute points, more than the one point that a
+// story quest can give at a load. (A second completion of the tech costs too much: not done in 20 turns, 20261227-135912-w2.)
+const WANT = [[TECH, PlayerOperationTypes.SET_TECH_TREE_NODE, 1], [CIVIC, PlayerOperationTypes.SET_CULTURE_TREE_NODE, 1]];
+const started = [];
+for (let i = 0; i < 20 && WANT.some(([t, , n]) => count(t) < n); i++) {
+  // The game does not go on with a completed item: the player chooses it again.
+  for (const [t, op, n] of WANT) if (count(t) < n && Game.ProgressionTrees.getNode(me, GameInfo.ProgressionTreeNodes.lookup(t).$hash)?.state !== ProgressionTreeNodeState.NODE_STATE_IN_PROGRESS) started.push(research(t, op));
+  await settle(1000);
+  await caLive.endTurn();
+}
 const again = research(TECH, PlayerOperationTypes.SET_TECH_TREE_NODE);
-await caLive.endTurn();
 const civic = research(CIVIC, PlayerOperationTypes.SET_CULTURE_TREE_NODE);
 await settle();
 const m = Game.AgeProgressManager;
 const state = { turn: Game.turn, points: m.getCurrentAgeProgressionPoints(), techs: count(TECH), civics: count(CIVIC),
   activeTech: P.Techs?.getResearching?.()?.type ?? null, progress: Game.ProgressionTrees.getNode(me, GameInfo.ProgressionTreeNodes.lookup(TECH).$hash)?.progress ?? null };
-expect("setup: Future Tech completed and researched again, Future Civic the active civic", first && again && civic && state.techs >= 1, { first, again, civic, state });
+expect("setup: Future Tech and Future Civic completed once each, both chosen again; 8 points or more left in the age", again && civic && state.techs === 1 && state.civics === 1
+  && m.getMaxAgeProgressionPoints() - state.points >= 8, { started, again, civic, state, max: m.getMaxAgeProgressionPoints() });
 const saved = Network.saveGame({ Location: SaveLocations.LOCAL_STORAGE, LocationCategories: SaveLocationCategories.NORMAL,
   Type: GameStateStorage.getGameConfigurationSaveType(), ContentType: SaveFileTypes.GAME_STATE, FileName: SAVE, Overwrite: true });
 await settle(6000);

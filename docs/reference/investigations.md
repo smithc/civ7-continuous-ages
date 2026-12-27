@@ -14,6 +14,15 @@ No unit was lost: the fourth Knight stood outside the army. The army code is the
 reaches the case. Probably the same cause as U-ARMY-GARRISON: a moved unit has no id, so the repack cannot tell
 which Knight was packed (a loose Chevalier stood next to the army). Not fixed.
 
+## Scouts outside their army
+
+**U-RECON-ARMY (2026-12-27).** In the test games of rules 2s and 2t, the AI civ Maya became Mexico at the Modern load
+with 2 to 4 packed Jaguar Slayers. This unit is a combat unit that replaces the Scout. The game removed the packed ones,
+and the unit step made each again as a Scout, the new civ's type. A Scout is a civilian unit
+(`FORMATION_CLASS_CIVILIAN`). The game packed one Scout into the army and refused the others ("pack failed":
+20261227-125402-w3, 133412-w2). They stay on the map. That an army takes only one civilian unit is inferred from these
+runs. `iterate.py` names this case as a known limit and not as an ARMY FAIL.
+
 ## Modern first-turn projects
 
 **No project on the first turn of the Modern world (game 1.5.1.41).** In `project_achievements.js` the capital could
@@ -36,8 +45,13 @@ the settlement cap unlock is not). Rule 2n leaves all grants as they are.
 The victory points do repeat (2026-12-06, from saves): the Modern test saves of 0.3.0 to 0.7.0 hold Literacy's entry
 three times per civ (its Antiquity turn, turn 1 of the Exploration world, turn 1 of the Modern world), and the
 mastered Exploration techs twice (the victory point entries of each civ in the save). Rule 2p (0.9.0) gates these rows to the
-node's own world age ([World systems](mechanics.md#world-systems)). Still open: whether a run-once grant (a unit, a
-great work) is given again at a load.
+node's own world age ([World systems](mechanics.md#world-systems)).
+
+A repeatable node gives run-once grants again too (2026-12-27): without rule 2s the attribute points of Future Tech and
+Future Civic, which are run-once modifiers, came again at the Modern load (20261227-131224-w3; for an AI civ in a whole
+game of the 0.10.0 set, 20261217-010943-w5). The run-once Artifact of the Future Civic was logged only once in that run.
+`iterate.py` now fails a run that gives a Future item's point again. Still open: whether a run-once grant of a node
+that is not repeatable (a unit, a great work) is given again at a load.
 
 ## Settlement cap
 
@@ -75,7 +89,7 @@ prerequisite is Hegemony, which the census grants). Future Civic unlocks `MOD_MO
 AI, researched Future Civic in the Exploration world with Hegemony granted. With the normal age length it completed,
 the age progress rose by 10 points, and the game played 23 more turns (20261111-140040-w1); with a 12-point age it
 completed and the age ended in its normal way (20261111-140352-w1). So far the crash needs the AI in the human slot
-with the census grants, which is a test condition. The cause is not known. Since rule 2s (after 0.11.0) the Antiquity
+with the census grants, which is a test condition. The cause is not known. Since rule 2s (0.12.0) the Antiquity
 and Exploration worlds have their own Future Civic without age progress; the census was not run again with it.
 
 ## Legacy civ building
