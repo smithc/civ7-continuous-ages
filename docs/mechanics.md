@@ -72,7 +72,11 @@ The civic tree has its own Breakthrough of each age. A civ researches it with cu
   what they unlock (policies, wonders, buildings), before its Exploration Breakthrough tech. A civ
   with strong science can be in a later age in techs than in civics.
 - So culture always has a use: after the last civics of an age, the civ researches the next civic
-  Breakthrough. Only the last age has the base game's repeatable Future Civic (and Future Tech).
+  Breakthrough. Only the end of the Modern part has the base game's repeatable Future Tech and Future
+  Civic. In each world age they give what that age's own Future items give in the base game: one
+  attribute point, and victory points (Antiquity 2 science or 5 culture, Exploration 3 or 7, Modern 3
+  or 10). Only in the Modern world do they also move the age forward (10 points of age progress). How
+  often you completed them, and so their cost, starts again in each world.
 - Civ-specific civic trees of a later age: a unique tree shows with the civ's Breakthrough tech, a
   Test of Time tree with its civic Breakthrough, and branch trees (Theology, ideologies) keep their
   base-game conditions. The Test of Time civic Syncretism (a legacy civ) also needs the Breakthrough
@@ -108,7 +112,7 @@ replaces the game's transition script with a copy that has the reset steps remov
 
 ### Units
 
-Packed land units and ships return to their commander with their class preserved. A garrison of equal class and cost can exchange places with a packed unit. At the age end the mod records how many units of each type every civ has (the unit inventory). At the load it makes again each unit that the game removed, for example a packed unique unit or a unique commander. The unit keeps its type when the civ can still have it (Rome keeps its Legions); else it takes the type that the game's own conversion gives. A unique commander that comes back gets its level and XP at the load. Your recorded promotions are given again on your first turn of the new world, when the game is ready for them (a promotion whose points you spent first is not given); an AI chooses its promotions again. The inventory is for single player; in multiplayer some removed units do not come back ([Settings](settings.md#other-settings)). Religious units leave at the Modern transition, and great people at each load, as in the base game. A Catch-up Research run left a converted Knight outside its army with the unit still alive. [Converted Knight](reference/investigations.md#converted-knight) · [Unit step and repacking](reference/mechanics.md#units).
+Packed land units and ships return to their commander with their class preserved. A garrison of equal class and cost can exchange places with a packed unit. Aircraft return to their Aerodrome or Carrier Commander in the same way. A Squadron Commander gets its aircraft back on your first turn: it moves one tile, because the game does not let it set its base on its old tile while its aircraft are there. An empty Squadron Commander must establish its base again. At the age end the mod records how many units of each type every civ has (the unit inventory). At the load it makes again each unit that the game removed, for example a packed unique unit or a unique commander. The unit keeps its type when the civ can still have it (Rome keeps its Legions); else it takes the type that the game's own conversion gives. A unique commander that comes back gets its level and XP at the load. Your recorded promotions are given again on your first turn of the new world, when the game is ready for them (a promotion whose points you spent first is not given); an AI chooses its promotions again. The inventory is for single player; in multiplayer some removed units do not come back ([Settings](settings.md#other-settings)). Religious units leave at the Modern transition, and great people at each load, as in the base game. A Catch-up Research run left a converted Knight outside its army with the unit still alive. [Converted Knight](reference/investigations.md#converted-knight) · [Unit step and repacking](reference/mechanics.md#units).
 
 ### Cities, gold and influence
 

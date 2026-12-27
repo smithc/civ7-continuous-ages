@@ -266,6 +266,22 @@ Rule 2q (a player report of 2026-12-15). Behind the gate the Fleet Commander can
 
 Rule 2r (a player report of 2026-12-18). The three commander types exist in the world. Behind the gate the Carrier Commander is refused, and not for a spawn location; the Squadron Commander is refused too, but only with "No suitable location to spawn this Unit." (it needs an Airfield, and Flight unlocks both), so its tech gate is not shown apart from the Airfield (a review finding of 2026-12-18; the check names it since then). Then the Breakthroughs, Flight and Mobilization are granted; the Battleship can be trained (control: the capital is on the coast). An Airfield is bought in the capital. Then the Squadron and Carrier Commanders can be trained, the Airfield gives an Aerodrome Commander at once (on its tile), and a Biplane can be trained. Exploration world: 20261218-190629-w1; Antiquity world: 190715-w1; Modern world, the reference: 190754-w1. `CAExpect=blocked` expects the 0.10.0 result: no type, neither commander after the grants, no Aerodrome Commander (the negative control). On that build the Biplane could still be trained (20261218-191105-w1): aircraft do not need the Aerodrome Commander to be trained.
 
+## aircraft_transition.js
+
+[aircraft_transition.js](../../generator/scenarios/aircraft_transition.js)
+
+**Setup.** Tonga (a coastal capital), Antiquity and Exploration worlds; `--age-points 5 --fast-test 0.01`
+
+Rule 2t (a player report of 2026-12-23). After debug grants (the Breakthroughs, Flight, Mobilization) slot 0 has an Aerodrome Commander from a bought Airfield, a Squadron Commander with its base on a plot of its own, and a Carrier Commander on the coast. Each takes two aircraft by the game's rebase order. After the transition each commander holds the same aircraft types (or the new civ's own type), no aircraft is outside a commander, and none is lost or extra. The Squadron Commander has its aircraft on slot 0's first turn, on a plot next to its old one. Passed: from the Exploration world 20261227-132433-w4, from the Antiquity world 132609-w4. `CAStack=1` (an empty Squadron Commander on the plot of a full Aerodrome Commander, which keeps its four aircraft): 132740-w4. The age is short because on turn 7 of the Exploration game the Airfield is damaged, and the base game moves its aircraft to the Carrier Commander (125118-w1).
+
+## future_replay.js
+
+[future_replay.js](../../generator/scenarios/future_replay.js)
+
+**Setup.** Antiquity world with `--age-points 40`, Exploration world with `--age-points 20`; `--fast-test 0.001`
+
+Rule 2s (the same report: a new age started at 17%). Slot 0 gets the prerequisites by debug grants and completes Future Tech and Future Civic by research, once each. Each gives one attribute point and the victory points of that age's own Future item (Antiquity 2 and 5, Exploration 3 and 7), and no age progress. After the transition the age has its normal points, and nothing is given again. A story quest of the base game can give 1 attribute point on the first Modern turn (`Balance_Identity.csv` names the source of each point), so the check allows 1 point; two completions would give 2 or more. `CAExpect=none` is the baseline without a Future item. Passed: from the Antiquity world 20261227-132936-w3, from the Exploration world 132455-w3; the baseline from the Exploration world 132714-w3.
+
 ## aq_syncretism.js and aq_syncretism_load.js
 
 [aq_syncretism.js](../../generator/scenarios/aq_syncretism.js) · [aq_syncretism_load.js](../../generator/scenarios/aq_syncretism_load.js)
@@ -583,6 +599,14 @@ Rule 2q in a game **updated from 0.9.0** (suite `ContinuousAgesLiveLoad.json`, s
 
 Rule 2r in a game **updated from 0.10.0** (suite `ContinuousAgesLiveLoad.json`, the default checks build). In the save, Tonga got its Modern Breakthrough, Flight and Mobilization in the Exploration world before the update and bought an Airfield, which gave no Aerodrome Commander. Nothing is granted after the load. Controls: the save loaded, with the nodes and the Airfield. Tests: the three types exist, and the Squadron and Carrier Commanders can be trained. Known case: the Airfield from before the update has no Aerodrome Commander, also after a turn. Passed: 20261218-191736-w1. The first form of the scenario wanted the commander and failed on the same save (191625-w1). No suite parameter: a `--set` key of the load suite goes into its `LoadGame` test.
 
+## update_0110.js
+
+[update_0110.js](../../generator/scenarios/update_0110.js)
+
+**Setup.** `CA_UPD0110_AQ` and `CA_UPD0110_EX`: `make_save_0110.js` with `--disable-rule futurenode --disable-rule aircraft` (the rules of 0.11.0), the entry before each in the list (`after`)
+
+Rules 2s and 2t in a game **updated from 0.11.0** (suite `ContinuousAgesLiveLoad.json`), in the Antiquity world and in the Exploration world. The second is the reported case: the next world is the Modern one, which has the Modern Future nodes. In the save, slot 0 completed the Modern Future Tech once and has it in progress again, the Modern Future Civic is the active civic, and an Aerodrome Commander holds two aircraft. Tests after the load: the world has its own two Future nodes, slot 0 can research both, and they give no age progress. Tests after the transition: no Future node of the new world has a count, the age has its normal points, no attribute point is given again (one from a story quest is allowed), and the aircraft are in their commander. Passed: from the Antiquity world 20261227-132842-w2, from the Exploration world 133412-w2.
+
 ## ship_purchase.js
 
 [ship_purchase.js](../../generator/scenarios/ship_purchase.js)
@@ -606,6 +630,14 @@ Not a test (not in the list): makes `CA_UPD090_AQ` for `update_090.js` with the 
 **Setup.** Tonga, the Exploration world; `--disable-rule worlddelete`
 
 Makes `CA_UPD0100_EX` for `update_0100.js` with the rules of 0.10.0 for the Modern commanders. In the list, as the entry before `update_0100.js`. Its checks: no commander type in the data, the Modern Breakthrough, Flight and Mobilization granted, an Airfield bought, and no Aerodrome Commander after a turn. Then it saves. Passed: 20261218-191534-w1.
+
+## make_save_0110.js
+
+[make_save_0110.js](../../generator/scenarios/make_save_0110.js)
+
+**Setup.** Tonga, the Antiquity world or the Exploration world; `--disable-rule futurenode --disable-rule aircraft`
+
+Makes `CA_UPD0110_AQ` or `CA_UPD0110_EX` for `update_0110.js` with the rules of 0.11.0 for Future nodes and aircraft. In the list, as the entry before each. Its checks: the Modern Future nodes and no air class in the data, the Modern Future Tech completed once by research and in progress again, the Modern Future Civic active, and two aircraft in the Aerodrome Commander. Then it saves. Passed: 20261227-132433-w2 (Antiquity), 133303-w2 (Exploration).
 
 ## make_save_051.js
 
@@ -733,6 +765,14 @@ The three commander types are not in the Exploration world, as in 0.10.0: after 
 ### `build_mod.py --disable-rule aqsync`, then `aq_syncretism.js` and `aq_syncretism_load.js` (`CAExpect=blocked`)
 
 The Antiquity Syncretism is not gated, as in 0.10.0. In the Exploration world, Rome gets a legacy-civ choice from it (20261218-220539-w1, passed as `CAExpect=blocked`). After the Exploration transition, America (Persistence) gets a choice again from the Antiquity Syncretism that it completed and used in the Antiquity world (220614-w1, passed as `CAExpect=blocked`).
+
+### `build_mod.py --age-points 5 --fast-test 0.01 --disable-rule aircraft`, then `aircraft_transition.js` (`CAExpect=capital`)
+
+No air class in the transition tables, as in 0.11.0. After the Modern transition all six aircraft are on the capital's plot and the three commanders are empty (20261227-130513-w1, passed as `CAExpect=capital`). The default form failed on this build for the same reason (130656-w1).
+
+### `build_mod.py --fast-test 0.001 --disable-rule futurenode`, then `future_replay.js` (`CAExpect=replay`) and `update_0110.js`
+
+The Modern Future nodes are in every world, as in 0.11.0. Each completion adds 10 points of age progress in the earlier world. The next world starts at 21 points in place of 1, and the attribute points are given again: from the Antiquity world 20261227-124503-w1, from the Exploration world 131224-w3, where the Modern load also gives the Modern victory points (3 and 10). Both passed as `CAExpect=replay`. `update_0110.js` with `CA_UPD0110_EX` failed as it must (131222-w2): the Future Tech completed before the update was applied again, and the Modern world started at 21 points.
 
 ### `build_mod.py --disable-rule 6d`, then `distant_land.js` (`CAExpect=blocked`) and `distant_transition.js`
 

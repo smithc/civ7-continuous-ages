@@ -75,7 +75,8 @@ prerequisite is Hegemony, which the census grants). Future Civic unlocks `MOD_MO
 AI, researched Future Civic in the Exploration world with Hegemony granted. With the normal age length it completed,
 the age progress rose by 10 points, and the game played 23 more turns (20261111-140040-w1); with a 12-point age it
 completed and the age ended in its normal way (20261111-140352-w1). So far the crash needs the AI in the human slot
-with the census grants, which is a test condition. The cause is not known.
+with the census grants, which is a test condition. The cause is not known. Since rule 2s (after 0.11.0) the Antiquity
+and Exploration worlds have their own Future Civic without age progress; the census was not run again with it.
 
 ## Legacy civ building
 

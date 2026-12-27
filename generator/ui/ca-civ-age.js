@@ -324,6 +324,60 @@ async function caCommanderPromotionsApply(source, tries = 0) {
 }
 globalThis.caCommanderPromotionsApply = caCommanderPromotionsApply;
 
+// Rule 2t for the Squadron Commander: it takes aircraft only after its order "establish base", and a world load ends that
+// state. The transition script leaves its aircraft on its plot. On the local player's first turn, the commander gets the
+// game's own order to establish its base on a free plot next to it (the game refuses the commander's own plot and one with
+// units), in the player's territory if possible, and then each aircraft the order to rebase into it. Not in a city center
+// (aircraft can be based there). Not before the game UI's startup (as the promotions above).
+let caSquadronBusy = false;
+async function caSquadronRebase(source, tries = 0) {
+  if (caSquadronBusy || Game.turn !== 1) return;
+  if (InterfaceMode.getCurrent() === "INTERFACEMODE_UNSET") {
+    if (tries < 120) setTimeout(() => caSquadronRebase(source, tries + 1), 1000);
+    return;
+  }
+  caSquadronBusy = true;
+  try {
+    const me = GameContext.localPlayerID;
+    const units = () => (Players.get(me)?.Units?.getUnitIds() ?? []).map((id) => Units.get(id)).filter(Boolean);
+    const isAir = (u) => GameInfo.Units.lookup(u.type)?.Domain === "DOMAIN_AIR";
+    const cities = (Players.get(me)?.Cities?.getCityIds() ?? []).map((id) => Cities.get(id)?.location).filter(Boolean);
+    const loose = () => units().filter((u) => !u.isCommanderUnit && isAir(u) && u.location.x >= 0
+      && !cities.some((c) => c.x === u.location.x && c.y === u.location.y));
+    const until = async (test) => { for (let i = 0; i < 25 && !test(); i++) await new Promise((r) => setTimeout(r, 200)); return test(); };
+    const rec = { source, id: me, tries, bases: [], moved: [], refused: [] };
+    for (const cmd of units().filter((u) => u.isSquadronCommander && isAir(u))) {
+      const from = { x: cmd.location.x, y: cmd.location.y };
+      const planes = loose().filter((u) => u.location.x === from.x && u.location.y === from.y);
+      if (!planes.length) continue;
+      const base = Game.UnitOperations.canStart(cmd.id, "UNITOPERATION_ESTABLISH_BASE", {}, false);
+      const free = (base?.Plots ?? []).map((i) => GameplayMap.getLocationFromIndex(i))
+        .filter((p) => GameplayMap.getPlotDistance(p.x, p.y, from.x, from.y) === 1 && !(MapUnits.getUnits(p.x, p.y)?.length));
+      const plot = free.find((p) => GameplayMap.getOwner(p.x, p.y) === me) ?? free[0];
+      const to = plot ? { X: plot.x, Y: plot.y } : null;
+      if (to) Game.UnitOperations.sendRequest(cmd.id, "UNITOPERATION_ESTABLISH_BASE", to);
+      const there = to && await until(() => { const c = Units.get(cmd.id); return c?.location.x === to.X && c?.location.y === to.Y; });
+      rec.bases.push({ from, to, ok: !!there, why: (base?.FailureReasons ?? []).slice(0, 2) });
+      if (!there) continue;
+      for (const u of planes) {
+        const army = Armies.get(cmd.armyId);
+        if (!army || army.unitCount >= army.combatUnitCapacity) break;
+        const type = GameInfo.Units.lookup(u.type)?.UnitType;
+        const can = Game.UnitOperations.canStart(u.id, "UNITOPERATION_REBASE", to, false);
+        if (can?.Success) Game.UnitOperations.sendRequest(u.id, "UNITOPERATION_REBASE", to);
+        // A unit in an army is on no plot (its x is below 0).
+        if (can?.Success && await until(() => (Units.get(u.id)?.location.x ?? 0) < 0)) rec.moved.push(type);
+        else rec.refused.push({ type, can: !!can?.Success, why: (can?.FailureReasons ?? []).slice(0, 2) });
+      }
+    }
+    if (rec.bases.length) console.warn(`[CA-CHECK][SQUADRON] ${JSON.stringify(rec)}`);
+  } catch (e) {
+    console.warn(`[CA-CHECK][ERROR] squadron rebase: ${e}`);
+  } finally {
+    caSquadronBusy = false;
+  }
+}
+
 // The banner's position: an option in Options > Interface (a player report of 2026-11-19: the banner covered the
 // banner of another mod). The choice is kept in the UI's local storage, which the game keeps across sessions.
 const BANNER_KEY = "continuous-ages.banner-position";
@@ -420,7 +474,11 @@ engine.whenReady.then(() => {
   engine.on("TurnBegin", update);
   engine.on("LocalPlayerChanged", update);
   engine.on("GameAgeEnded", () => caTransitionCivs("age-ended"));
-  engine.on("PlayerTurnActivated", (data) => { if (data?.player == GameContext.localPlayerID) caCommanderPromotionsApply("turn"); });
+  engine.on("PlayerTurnActivated", (data) => {
+    if (data?.player != GameContext.localPlayerID) return;
+    caCommanderPromotionsApply("turn");
+    caSquadronRebase("turn");
+  });
   setInterval(update, 3000);
   update();
 });

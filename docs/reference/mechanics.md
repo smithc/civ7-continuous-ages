@@ -26,6 +26,18 @@ For what a player sees, read [Mechanics](../mechanics.md).
   another), and the packed unit stays in the city. A stronger packed unit goes back before a weaker garrison (a
   Swordsman before a Warrior: `army_transition.js`). In a test game through the Modern transition, all 20 packed units of 6 civs came
   back into their armies (run 20261124-224126-w1; without the fix, none: 20261124-224407-w1).
+- **Aircraft stay with their commander (rule 2t).** The base game has aircraft only in its last age, so its tables for
+  the transition (`Unit_TransitionShadows`, `Unit_ShadowReplacements`) have no class for them. With aircraft in an
+  earlier world, up to version 0.11.0, the load took them out of their commanders, put them in the capital, and left no
+  shadow for the repack (a player report of 2026-12-23). Now every world has the air classes, and the script puts the
+  aircraft of an Aerodrome Commander and a Carrier Commander back, by class, as it does for an army. A Squadron
+  Commander takes aircraft only after its order "establish base", and a world load ends that state. So the script puts
+  its aircraft on its plot, and on the local player's first turn the UI gives the game's own orders: the commander sets
+  its base on a free plot next to its old one (the game refuses the old plot, where its aircraft stand), and the
+  aircraft go into it (`SQUADRON` record). This uses the commander's move of that turn. A Squadron Commander with no
+  aircraft must get the order "establish base" again from the player. For an AI player, or when no plot is free, the
+  aircraft stay on the plot; at the end of the turn the game puts them into another commander with room
+  (20261227-125437-w4). Proof: `aircraft_transition.js`.
 - **The game removes packed unique units.** At a civ change the game removes a unique unit of the previous civ that is
   packed in an army, instead of converting it (a Medjay: `army_transition.js`, 20261124-232601-w1; a Mamluk in a whole
   game, 20261107-222452-w2, and a Keshig, 20261110-141728-w6). It also removes the packed unique units of a civ that
@@ -326,6 +338,17 @@ These systems stay with the world age and start at the world transition, as in t
 - the age's growth curve and balance values.
 
 A leading civ therefore cannot score the next age's legacy paths before the world reaches that age.
+
+**Future Tech and Future Civic belong to one world (rule 2s).** The base game ends each age's trees with a repeatable
+Future Tech and Future Civic. The joined trees have one pair, after the last Modern techs and civics. Up to version
+0.11.0 this was the Modern pair in every world. Each completion moved the age of the world forward by 10 points, also
+in an earlier world. At a load the engine applies each repeatable node of the new world again, once for each earlier
+completion, so the next world started 10 points further for each one and gave the attribute points again (a player
+report of 2026-12-23: a new age started at 17%). The engine skips a node that the new world does not define. So the
+Antiquity and Exploration worlds now have a pair of their own (`NODE_TECH_CA_FUTURE_TECH_<age>`,
+`NODE_CIVIC_CA_FUTURE_CIVIC_<age>`) at the same place in the trees, and no other world defines it. The pair gives the
+attribute point and the victory points of that age's own Future items, and no age progress. The Modern world keeps the
+Modern pair. Proof: `scenarios/future_replay.js`; for a game updated from 0.11.0, `scenarios/update_0110.js`.
 
 **Effects of a world system count only in their own world age (rule 2p).** The mod puts the content of every age into
 every world, and its joined trees live across worlds. Two kinds of effect would then count where the base game never

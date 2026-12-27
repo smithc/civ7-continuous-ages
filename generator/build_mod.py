@@ -81,6 +81,12 @@ CATCHUP_KEY = "CaCatchUp"
 CATCHUP = {"CA_CATCHUP_50": 50, "CA_CATCHUP_100": 100}
 CATCHUP_CHUNK = 40  # nodes per modifier (the base game's longest list has 7; keep each list short)
 
+# Rule 2t: the shadow classes of aircraft (tag -> the script's unit for such a shadow). A shadow tells only the class, so
+# three classes and not one (UNIT_CLASS_AIRCRAFT): a Bomber and a Biplane of two commanders do not change places.
+AIR_DOMAIN, AIR_CORE = "DOMAIN_AIR", "CORE_CLASS_MILITARY"
+AIR_SHADOWS = {"UNIT_CLASS_AIR_FIGHTER": "UNIT_BIPLANE", "UNIT_CLASS_GROUND_ATTACKER": "UNIT_TRENCH_FIGHTER",
+               "UNIT_CLASS_BOMBER": "UNIT_BOMBER"}
+
 # Shared civ-age files of another age: the civ abilities of other-age civs in that age.
 EXCLUDE_MODULE_PATTERNS: list[str] = []
 
@@ -663,7 +669,57 @@ class WorldBuild:
                       f"DELETE FROM TypeQuotes WHERE Type = '{n}';",
                       f"DELETE FROM Types WHERE Type = '{n}';"]
         info["removed_repeatable"] = removed
+        info["future"] = [n for n in nodes[trees[-1]] if n in repeatable]
+        info["own_future"] = [n for n in nodes[trees[AGES.index(self.world)]] if n in repeatable]
         return lines, info
+
+    def future_nodes(self, future: list[str], own: list[str]) -> list[str]:
+        """Rule 2s: the repeatable Future Tech and Future Civic of a world before the last age are nodes of its own
+        (NODE_TECH_CA_FUTURE_TECH_ANTIQUITY, ...), as in the base game, where each age has its own. At a world load the
+        engine unlocks a repeatable node again once per earlier completion (RepeatedDepth) when the new world defines the
+        node, and skips a node type that the new world does not define. With the Modern nodes in every world, the next
+        world age started 10 points further for each completion of a human, and the attribute points came again (a player
+        report of 2026-12-23). The new node takes the Modern node's row (its place at the end of the joined tree, its cost),
+        prereqs, advisories and unlock rows, without the rows of a world system: no age progress (a Modern item does not
+        move an earlier world's age), and the victory points of this age's own Future item (own) in place of the Modern
+        ones (decided 2026-12-27). The Modern node's Types row stays, so that a save of 0.11.0 still finds the type."""
+        q = lambda sql, *a: self.sim.db.execute(sql, a).fetchall()
+        if len(future) != 2 or len(own) != 2:
+            raise SystemExit(f"rule 2s: expected one Future Tech and one Future Civic in the last age and in {self.world}, "
+                             f"found {future}, {own} (game patch?)")
+        lines = []
+        self.future_points = []  # the Modern victory point rows taken away here (future_ids_of_0110)
+        for old, mine in zip(future, own):
+            system = "TECH" if old.startswith("NODE_TECH_") else "CIVIC"
+            new = f"NODE_{system}_CA_FUTURE_{system}_{NAME[self.world].upper()}"
+            unlocks = [m for (m,) in q("SELECT TargetType FROM ProgressionTreeNodeUnlocks WHERE ProgressionTreeNodeType = ? "
+                                       "AND TargetKind = 'KIND_MODIFIER'", old)]
+            defs = {m: modifier_definition(self.sim, m) for m in unlocks}
+            effects = {m: modifier_effects(self.sim, el) if el is not None else set() for m, el in defs.items()}
+            system_rows = sorted(m for m, e in effects.items() if e & (WORLD_SYSTEM_GRANTS | {AGE_PROGRESS_EFFECT}))
+            if (not any(AGE_PROGRESS_EFFECT in e for e in effects.values()) or not all(effects.values())
+                    or len(system_rows) == len(unlocks)):
+                raise SystemExit(f"rule 2s: the unlocks of {old} are not as expected: {effects} (game patch?)")
+            self.future_points += [(old, m) for m in system_rows if effects[m] & WORLD_SYSTEM_GRANTS]
+            points = [(m, d) for m, d in q("SELECT TargetType, UnlockDepth FROM ProgressionTreeNodeUnlocks WHERE "
+                                           "ProgressionTreeNodeType = ? AND TargetKind = 'KIND_MODIFIER'", mine)
+                      if (el := modifier_definition(self.sim, m)) is not None and modifier_effects(self.sim, el) & WORLD_SYSTEM_GRANTS]
+            if len(points) != 1 or not mine.startswith(f"NODE_{system}_"):
+                raise SystemExit(f"rule 2s: expected one victory point row on {mine}, found {points} (game patch?)")
+            cols = [d[1] for d in q("PRAGMA table_info(ProgressionTreeNodes)") if d[1] != "ProgressionTreeNodeType"]
+            names = ", ".join(cols)
+            lines += [f"INSERT INTO Types (Type, Kind) VALUES ('{new}', 'KIND_TREE_NODE');",
+                      f"INSERT INTO ProgressionTreeNodes (ProgressionTreeNodeType, {names}) SELECT '{new}', {names} "
+                      f"FROM ProgressionTreeNodes WHERE ProgressionTreeNodeType = '{old}';",
+                      f"DELETE FROM ProgressionTreeNodeUnlocks WHERE ProgressionTreeNodeType = '{old}' AND TargetType IN "
+                      f"({', '.join(repr(m) for m in system_rows)});",
+                      f"UPDATE ProgressionTreeNodeUnlocks SET ProgressionTreeNodeType = '{new}' WHERE ProgressionTreeNodeType = '{old}';",
+                      "INSERT INTO ProgressionTreeNodeUnlocks (ProgressionTreeNodeType, TargetKind, TargetType, UnlockDepth) "
+                      f"VALUES ('{new}', 'KIND_MODIFIER', '{points[0][0]}', {points[0][1]});",
+                      f"UPDATE ProgressionTreePrereqs SET Node = '{new}' WHERE Node = '{old}';",
+                      f"UPDATE ProgressionTree_Advisories SET ProgressionTreeNodeType = '{new}' WHERE ProgressionTreeNodeType = '{old}';",
+                      f"DELETE FROM ProgressionTreeNodes WHERE ProgressionTreeNodeType = '{old}';"]
+        return lines
 
     def baseline_adapter(self):
         """Gate unlocks for the baseline of each age ahead of the world, and new definitions."""
@@ -730,6 +786,12 @@ class WorldBuild:
         tech_lines, tech_info = self.tree_chain(TECH_TREES, GATES, GATE_MODIFIER, "techs")
         civic_lines, civic_info = self.tree_chain(CIVIC_TREES, CIVIC_GATES, CIVIC_GATE_MODIFIER, "civics")
         lines += tech_lines + [""] + civic_lines + [""]
+        if self.world != AGES[-1] and "futurenode" not in disabled_rules(args):
+            lines += ["-- 2s. The repeatable Future Tech and Future Civic of this world are nodes of its own, which the next world does",
+                      "--     not define: at a world load the engine gives the unlocks of a repeatable node again, once per earlier",
+                      "--     completion, when the new world defines the node. Without age progress (an item of a later age does not",
+                      "--     move this world's age), and with the victory points of this age's own Future item."]
+            lines += self.future_nodes(tech_info["future"] + civic_info["future"], tech_info["own_future"] + civic_info["own_future"]) + [""]
         lines += ["-- 2. Building-age rule: the earlier of the constructible's age and the world age."]
         later_ages = [a for a in AGES if later(a, self.world)]
         if later_ages:
@@ -816,6 +878,26 @@ class WorldBuild:
                   "--     have promotions) and remakes other military units as the new age's type for their class",
                   "--     (Unit_ShadowReplacements); a civ that cannot build that type (behind its gate) lost the unit.",
                   "INSERT OR IGNORE INTO Unit_TransitionRetains (UnitType) SELECT UnitType FROM Units;"]
+        # The engine writes a shadow at the age end only for a unit of a class in Unit_TransitionShadows, and the
+        # transition script finds a packed unit's commander by its shadow (caRepackKeptUnit). The base game has aircraft
+        # only in its last age, so no class is an air class: packed aircraft came back in the capital (a player report of
+        # 2026-12-23). In every world: the ending world's table writes the shadow, the new world's tables read it.
+        if "aircraft" not in disabled_rules(args):
+            if self.sim.db.execute("SELECT 1 FROM Unit_TransitionShadows WHERE Domain = ?", (AIR_DOMAIN,)).fetchone():
+                raise SystemExit(f"rule 2t: the game data has a {AIR_DOMAIN} shadow class now (game patch?)")
+            classes: dict[str, list[str]] = {}
+            for u, t in self.sim.db.execute("SELECT u.UnitType, t.Tag FROM Units u LEFT JOIN TypeTags t ON t.Type = u.UnitType "
+                                            "WHERE u.Domain = ? AND u.CoreClass = ?", (AIR_DOMAIN, AIR_CORE)):
+                classes.setdefault(u, []).extend([t] if t in AIR_SHADOWS else [])
+            wrong = {u: ts for u, ts in classes.items() if len(ts) != 1}
+            if wrong or not set(AIR_SHADOWS.values()) <= set(classes):
+                raise SystemExit(f"rule 2t: each aircraft needs one class of AIR_SHADOWS: {wrong or sorted(classes)} (game patch or DLC?)")
+            lines += ["-- 2t. Aircraft have shadow classes, as land units and ships do: the transition script puts them back into",
+                      "--     their commander (Aerodrome, Squadron or Carrier Commander)."]
+            for tag, unit in AIR_SHADOWS.items():
+                lines += [f"INSERT INTO Unit_TransitionShadows (Tag, CoreClass, Domain) VALUES ('{tag}', '{AIR_CORE}', '{AIR_DOMAIN}');",
+                          "INSERT INTO Unit_ShadowReplacements (Tag, UnitType, CoreClass, Domain) "
+                          f"VALUES ('{tag}', '{unit}', '{AIR_CORE}', '{AIR_DOMAIN}');"]
         # The unit inventory (ui/ca-civ-age.js writes it at the age end, the transition script reads it at the load):
         # one hidden narrative tag per unit type of every age and DLC, and a stamp. The pattern of rule 2l's tags.
         inv = [f"NARRATIVE_TAG_CA_INV_{u.removeprefix('UNIT_')}" for u in self.inventory_units] + ["NARRATIVE_TAG_CA_INVSTAMP"]
@@ -2338,6 +2420,8 @@ WORLD_SYSTEM_GRANTS = {"EFFECT_PLAYER_GRANT_VICTORY_TRACKER_POINTS", "EFFECT_PLA
 # 2026-12-06), so a second attachment at a load changes nothing.
 WORLD_SYSTEM_GRANT_KEPT = {"EFFECT_PLAYER_ACTIVATE_VICTORY_POINT_TRACKER", "EFFECT_PLAYER_GRANT_VICTORY_POINT_TRACKER_BONUS"}
 WORLD_SYSTEM_GRANT_NAMES = re.compile(r"VICTORY|LEGACY|TRIUMPH")
+# The world age's progress is a world system too (rule 2s: the Future nodes of an earlier world do not give it).
+AGE_PROGRESS_EFFECT = "EFFECT_PLAYER_ADJUST_AGE_PROGRESS"
 # The effects that make treasure fleets (and the belief that turns them into relics). A modifier whose UnitType argument
 # is a treasure-fleet unit (TypeTags UNIT_CLASS_NAVAL_TREASURE: narrative rewards, the Mandarin) is one too.
 WORLD_SYSTEM_TREASURE = {"EFFECT_ADJUST_CITY_AUTO_TREASURE_FLEET", "EFFECT_ADJUST_CITY_TREASURE_FLEET_MOD",
@@ -2440,6 +2524,19 @@ def world_system_rule(sim, world: str, off: bool, node_ages: dict[str, set[str]]
             "--     a copy with the owner requirement 'the world age is the node's own age' (the engine attaches the rows",
             "--     again at each world load, and a victory point grant adds again)."]
     return head + lines, defs, info
+
+
+def future_ids_of_0110(sim, rows: list[tuple[str, str]]) -> list[ET.Element]:
+    """The definitions that rule 2p made up to 0.11.0 for the Modern Future items in an earlier world, with the same ids. Rule
+    2s took their unlock rows away, so nothing attaches them; a save of 0.11.0 with a completed item names them, and a
+    modifier that a save names must stay defined (tools/savecompat.py)."""
+    defs = []
+    for node, mid in rows:
+        cp = copy.deepcopy(modifier_definition(sim, mid))
+        cp.set("id", f"CA_WORLD_{node.removeprefix('NODE_')}_{mid}")
+        add_age_requirement(cp, AGES[-1], "the victory point modifier")
+        defs.append(cp)
+    return defs
 
 
 def _age_requirements(el: ET.Element) -> list[str]:
@@ -2580,6 +2677,14 @@ RULE_PROOFS = {
           "load; an Airfield built before the update gets no Aerodrome Commander); negative control --disable-rule "
           "worlddelete (the types do not exist: CAExpect=blocked passes there); the build checks check_restored_types "
           "(also: no Civilopedia exclude of a restored type) and named_absent_types",
+    "2s": "future_replay.js (Future Tech and Future Civic researched in the Antiquity and Exploration worlds: no age progress "
+          "there, one attribute point and that age's Future victory points each, and nothing again at the next load); "
+          "CAExpect=none is the baseline with no Future item; update_0110.js (games saved with the rules of 0.11.0 in the "
+          "Antiquity and Exploration worlds); negative control --disable-rule futurenode (CAExpect=replay passes there: +10 "
+          "for each completion, again at the load)",
+    "2t": "aircraft_transition.js (the aircraft of an Aerodrome and a Carrier Commander are in them after the load, those of a "
+          "Squadron Commander on the first turn, one plot away; CAStack=1: an empty Squadron Commander on the plot of a full "
+          "Aerodrome Commander); negative control --disable-rule aircraft (all in the capital)",
     "3": "GOV-AGE (a government of another age: FAIL)",
     "4": "test setting",
     "5": "meet_distant.js (meeting flag); deep_ocean_turn.js and ocean_damage.js (ocean travel); BUILD and GATE (reports)",
@@ -2611,7 +2716,7 @@ def check_rule_proofs(sql: str, world: str) -> None:
         raise SystemExit(f"world {world}: rule(s) {', '.join(missing)} have no proof in RULE_PROOFS (build_mod.py; docs/testing.md)")
 
 
-def inventory_classes(sims: dict) -> tuple[dict[str, str], dict[str, str], list[str]]:
+def inventory_classes(sims: dict, air: bool = True) -> tuple[dict[str, str], dict[str, str], list[str]]:
     """The unit inventory's class of each unit type of every age and DLC, as caInvClass in the transition script computes
     it: "DOMAIN/COMMANDER" for a commander (TypeTags UNIT_CLASS_COMMAND), else "DOMAIN/CORE_CLASS/TAG" with the first
     Unit_TransitionShadows row (rowid order, the engine's table) of the type's domain and core class whose tag the type
@@ -2619,8 +2724,10 @@ def inventory_classes(sims: dict) -> tuple[dict[str, str], dict[str, str], list[
     game converts it to that type at a civ change. Returns (classes, bases: unique -> base, the unique units whose own
     class differs from their base's, named in the build output). The transition script uses both maps, also for a type
     that its world does not define (DLC content of an earlier age: U-DLC-EARLIER) or whose UnitReplaces row rule 2i
-    deletes. sims: the base game with DLC (no mod) per age."""
+    deletes. sims: the base game with DLC (no mod) per age. air: with the shadow classes that rule 2t adds."""
     rows = sims[AGES[-1]].db.execute("SELECT Domain, CoreClass, Tag FROM Unit_TransitionShadows ORDER BY rowid").fetchall()
+    if air:
+        rows += [(AIR_DOMAIN, AIR_CORE, tag) for tag in AIR_SHADOWS]
     own, bases = {}, {}
     for age in AGES:
         db = sims[age].db
@@ -2667,6 +2774,9 @@ DISABLE_RULES = {"2i": "unique units block their base units again", "6b": "no de
                  "mastery": "a node above an unlock row's depth loses that row's modifier at a world transition (up to 0.5.1)",
                  "dlccopy": "DLC content of the other ages is not copied into a world: a DLC civ's earlier units, trees and "
                             "wonders are missing in the later worlds, its later content in the earlier ones (up to 0.8.0)",
+                 "aircraft": "aircraft leave their commanders at a world transition and come back in the capital (up to 0.11.0)",
+                 "futurenode": "the Modern Future Tech and Future Civic are in every world: each completion counts again at the next "
+                               "world load (+10 age progress for a human, the attribute point) and moves an earlier world's age (up to 0.11.0)",
                  "worldsys": "effects of a world system count in every world age: the victory points of a tree node are given "
                              "again at each world load, and treasure fleets are made in every world (up to 0.8.0)"}
 
@@ -3296,7 +3406,7 @@ def main() -> None:
     print("final projects, with their world age (rule 2k): " + ", ".join(
         f"{p[8:]} ({i['why']})" for p, i in projects.items() if i["final"]))
     print("achievement projects, once per game (rule 2l): " + ", ".join(p[8:] for p, i in projects.items() if not i["final"]))
-    inventory, inventory_bases, inventory_changed = inventory_classes(dlc_sims)
+    inventory, inventory_bases, inventory_changed = inventory_classes(dlc_sims, air="aircraft" not in disabled_rules(args))
     print("unit inventory: unique units of another class than the base type they replace (counted as the base's class): "
           + ("; ".join(inventory_changed) or "none"))
     religion = religious_units(dlc_sims)
@@ -3468,7 +3578,7 @@ def main() -> None:
         lines, new_defs, b.mastery, per_gate = mastery_split_rule(loaded, b.w, mastery_off, gate_of)
         # Rule 2p on the same unlock table: the victory point rows of the trees (rule 2n leaves them: grants).
         ws_lines, ws_defs, b.world_rows = world_system_rule(loaded, b.w, "worldsys" in disabled_rules(args), node_ages, gate_of)
-        lines, new_defs = lines + ws_lines, new_defs + ws_defs
+        lines, new_defs = lines + ws_lines, new_defs + ws_defs + future_ids_of_0110(loaded, getattr(b, "future_points", []))
         # Rule 2n for the nodes of copied DLC trees: in a group that loads only with the DLC (modinfo_xml), so that a
         # game without it has no copy that names the DLC's nodes.
         for gate, (gate_lines, gate_defs) in per_gate.items():

@@ -87,6 +87,9 @@ version before.
   read the effect: its modifier was never in the active modifier list, also in the Exploration world.
   For the player: a civ in Exploration before the world gets no treasure fleets from such an ability until the world
   reaches Exploration, and the ability's text in the game does not say this.
+- **An AI's Squadron Commander at a transition (rule 2t).** Only the human's UI can order it to set its base again. An
+  AI's aircraft stay on its plot, and the game then moves them to another commander with room, seen for the human's
+  units only (20261227-125437-w4). No AI trained a Squadron Commander in the runs that were checked.
 - **The great people that game update 1.5.1 moved into civ abilities** (Alim, Conquistador, Saga Hero, Jacobin,
   Revolucionario, Uparat): the build gates their grant modifiers with rule 5e (`CA_GATE_TRAIT_MOD_GRANT_*`), and in run
   20261110-114253-w1 Abbasid (Persia's new civ, behind its gate) had 0 of 5 gated modifiers active at the Exploration
@@ -98,7 +101,7 @@ version before.
 | --- | --- |
 | [Converted Knight](reference/investigations.md#converted-knight) | In two Catch-up +100% runs, one converted unit was not put back into its army. The unit was kept. |
 | [Modern first-turn projects](reference/investigations.md#modern-first-turn-projects) | On game 1.5.1.41, in 2 of 3 runs, the capital could start no project on the first turn of the Modern world. It can on the next turn. |
-| [One-time grants](reference/investigations.md#one-time-grants) | Victory points were given again at each world load (rule 2p since 0.9.0). Open: run-once grants (units, great works). |
+| [One-time grants](reference/investigations.md#one-time-grants) | Victory points were given again at each world load (rule 2p since 0.9.0), and so were the effects of Future Tech and Future Civic (rule 2s, after 0.11.0). Open: run-once grants (units, great works). |
 | [Settlement cap](reference/investigations.md#settlement-cap) | The cap rises again at each transition (U-CAP-AGAIN). Open: other sources than the tech and civic unlocks. |
 | [Mastery values](reference/investigations.md#mastery-values) | Rule 2n: some modifier values and the civ-tree rows are not tested in a game. |
 | [AI after debug grants](reference/investigations.md#ai-after-debug-grants) | A crash when the AI plays a civ with many granted nodes, in a test setup only. The cause is not known. |
